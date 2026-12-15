@@ -148,7 +148,7 @@ export function createCity(world) {
   return distance => {
     spin(distance)
     streets.forEach((street, index) => {
-      street.position.x = THREE.MathUtils.euclideanModulo(index * 22 - distance * .57 + 110, 220) - 110
+      street.position.x = THREE.MathUtils.euclideanModulo(index * 22 - distance + 110, 220) - 110
     })
   }
 }

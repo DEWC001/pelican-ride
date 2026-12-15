@@ -111,7 +111,8 @@ function leg(parent, pedal, side) {
     const tip = oval(pedal, orange, [.21, .083, toe * .122], [.153 - Math.abs(toe) * .023, .047, .064])
     tip.rotation.y = -toe * .307
   }
-  return bob => {
+  return (bob, shift) => {
+    hip[0] = -.516 + shift
     hip[1] = 2.165 + bob
     const foot = vec(ankle).applyQuaternion(pedal.quaternion).add(pedal.position)
     const delta = foot.clone().sub(vec(hip))
@@ -148,15 +149,24 @@ export function createPelican(parent, pedals) {
   const head = createHead(body)
   const ribbons = scarf(body)
   const legs = pedals.map((pedal, index) => leg(parent, pedal, index ? 1 : -1))
-  return phase => {
-    const bob = .027 * Math.sin(2 * phase - .42)
-    body.position.y = bob
-    head.rotation.z = .022 * Math.sin(2 * phase - 1.15)
+  const grip = new THREE.Vector3()
+  const axis = new THREE.Vector3(0, 0, 1)
+  const shoulder = new THREE.Vector3(-1.39, .392, 0)
+  return (phase, jump, impact) => {
+    const bob = .027 * Math.sin(2 * phase - .42) * (1 - jump.lock) + jump.crouch
+    const lean = jump.lean - .19 * impact
+    const shift = jump.shift + .22 * impact
+    body.rotation.z = lean
+    body.position.set(shift + 2.165 * Math.sin(lean), bob + 2.165 * (1 - Math.cos(lean)), 0)
+    head.rotation.z = .022 * Math.sin(2 * phase - 1.15) - lean * .6 - jump.angle * .6
     for (const wing of wings) {
-      wing.position.y = grips[1] - bob
-      wing.rotation.z = -bob * .72
+      grip.set(grips[0] - body.position.x, grips[1] - body.position.y, 0).applyAxisAngle(axis, -lean)
+      wing.position.set(grip.x, grip.y, wing.position.z)
+      grip.set(grips[0] + shoulder.x - grip.x, grips[1] + shoulder.y - grip.y, 0)
+      wing.rotation.z = Math.atan2(grip.y, grip.x) - Math.atan2(shoulder.y, shoulder.x)
+      wing.scale.x = grip.length() / shoulder.length()
     }
     for (const move of ribbons) move(phase)
-    for (const move of legs) move(bob)
+    for (const move of legs) move(bob - .516 * Math.sin(lean), shift + .516 * (1 - Math.cos(lean)))
   }
 }

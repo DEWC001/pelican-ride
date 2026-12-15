@@ -150,7 +150,7 @@ function harbor(world) {
     return boat
   })
   return distance => {
-    sea.offset.x = distance / 94 % 1
+    sea.offset.x = distance / 26 % 1
     for (let index = 0; index < 70; index++) {
       const radius = .062 * (1 + Math.sin(index * 12.1 + distance * .74))
       sparkle.position.set(noise(index + 160) * 74 - 37, -.204, -8 - noise(index + 428) * 34)

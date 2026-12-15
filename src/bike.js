@@ -10,7 +10,7 @@ const gold = paint(0xffbd52, .32, .25)
 const ivory = 0xffefcb
 export const crank = [-.16, .73, 0]
 export const radius = .82
-const axle = 1.37
+export const axle = 1.37
 export const grips = [.77, 2.23, .43]
 
 function wheel(bike, direction) {

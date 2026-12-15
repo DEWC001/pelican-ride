@@ -6,6 +6,9 @@ body { margin: 0; background: linear-gradient(#78ccf1,#dcfcff 56%,#64d7df 56%,#9
 main, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #ride { cursor: grab; touch-action: none; }
 #ride:active { cursor: grabbing; }
+main:not([data-mode="free"]) #ride { cursor: default; }
+main[data-mode="race"] #ride { cursor: pointer; }
+#ride:focus-visible { outline: none; }
 header, footer { position: absolute; display: flex; align-items: center; pointer-events: none; }
 header { inset: max(30px,env(safe-area-inset-top)) 3.2% auto; justify-content: space-between; }
 h1 { display: flex; align-items: center; gap: 5px; font: 400 clamp(28px,2.65vw,46px)/1 'Racing Sans One',sans-serif; letter-spacing: -.045em; margin: 0; filter: drop-shadow(0 1px 2px #fff8); }
@@ -54,3 +57,57 @@ b { width: 3px; height: 3px; background: currentColor; opacity: .6; border-radiu
   footer { gap: 12px; bottom: max(4vh,env(safe-area-inset-bottom)); }
 }
 @media (max-height: 570px) { .hint { display: none; } footer { bottom: 2vh; } section { padding: 5px 9px 5px 5px; } }
+[hidden], main:not([data-mode="home"]) .menu, main:not([data-mode="free"]) :is(footer,#home), main:not([data-mode="race"]) :is(.hud,#pause), [data-mode="free"] .best, [data-mode="race"] h1 { display: none; }
+button { font: inherit; }
+.brand { position: relative; }
+.best { position: absolute; top: calc(100% + 12px); left: 1px; display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 5px 14px 5px 10px; border-radius: 24px; background: #fffef4ed; font-size: 13px; font-weight: 600; }
+.best svg { width: 19px; }
+.best strong { font: 19px/1.2 'Racing Sans One'; }
+[data-mode="race"] .best { position: static; }
+.menu,.hud,#cue { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; pointer-events: none; }
+.menu { bottom: max(3.6vh,env(safe-area-inset-bottom)); }
+.actions { display: flex; gap: 16px; }
+.primary,.secondary { display: flex; justify-content: center; gap: 9px; height: clamp(48px,7vh,64px); width: clamp(148px,17vw,202px); font-size: 18px; font-weight: 750; letter-spacing: .05em; border: 2px solid white; box-shadow: 0 5px 0 #d7d1bf, 0 10px 22px #583f261f; }
+.primary { background: var(--red); color: white; box-shadow: 0 5px 0 #d73526, 0 10px 22px #c74f2a33; }
+.primary:hover { background: #ff6048; }
+.primary:active,.secondary:active { transform: translateY(3px); }
+.guide { margin-top: 20px; font-size: 14px; font-weight: 550; letter-spacing: .05em; }
+kbd { font: inherit; padding: 2px 9px; border-radius: 6px; background: #fff9; border: 1px solid #16375738; border-bottom-width: 2px; }
+.hud { top: max(20px,env(safe-area-inset-top)); font: 32px/1 'Racing Sans One'; color: var(--ink); text-shadow: 0 2px 0 white, 0 0 12px #ffffffc9; }
+#meters { font-size: 58px; }
+.hud small { display: block; margin-top: 6px; font-size: 18px; }
+#cue { bottom: max(6vh,env(safe-area-inset-bottom)); padding: 11px 24px; border-radius: 36px; background: #123655df; color: white; font-size: 16px; font-weight: 650; box-shadow: 0 3px 12px #153a5622; }
+#cue.now { background: #e73a24; transform: translateX(-50%) scale(1.1); }
+#cue.clear { background: #087b69; }
+.overlay:not([hidden]) { position: absolute; inset: 0; display: grid; place-items: center; background: #17354747; backdrop-filter: blur(5px); z-index: 3; }
+.summary { text-align: center; width: min(90vw,350px); padding: 32px 20px 18px; background: #fffcf3; border-radius: 30px; border: 3px solid white; box-shadow: 0 14px 60px #1a445533; }
+h2 { margin: 0; font-size: 20px; }
+.total { font: 32px/1.2 'Racing Sans One'; color: #ed442e; }
+#score { font-size: 72px; font-weight: 400; }
+.stats { display: flex; justify-content: space-evenly; font-size: 14px; margin: 4px 0 26px; }
+.summary button { margin: auto; }
+#back { background: none; border: none; box-shadow: none; width: 110px; margin-top: 10px; font-weight: 550; }
+@media (pointer: coarse) { .keyboard { display: none; } }
+@media (max-width: 620px) {
+  .menu { bottom: max(8vh,env(safe-area-inset-bottom)); }
+  .actions { gap: 11px; }
+  .primary,.secondary { width: min(41vw,172px); font-size: 16px; gap: 5px; }
+  .best { font-size: 12px; gap: 4px; padding: 6px 9px; }
+  .best strong { font-size: 16px; }
+  #meters { font-size: 39px; }
+  .hud { font-size: 22px; }
+  .hud small { font-size: 16px; }
+  [data-mode="race"] #fullscreen { display: none; }
+  [data-mode="free"] h1 { font-size: 21px; }
+}
+@media (max-height: 570px) {
+  .menu { bottom: 3vh; }
+  .guide { display: none; }
+  .primary,.secondary { height: 41px; font-size: 15px; }
+  .summary { padding: 14px; }
+  #score { font-size: 46px; }
+  .stats { margin-bottom: 14px; }
+  .hud { top: 9px; font-size: 21px; }
+  #meters { font-size: 33px; }
+  #cue { font-size: 13px; padding: 7px 15px; bottom: 3vh; }
+}
