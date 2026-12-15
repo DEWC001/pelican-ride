@@ -7,6 +7,7 @@ import { createCoast } from './coast.js'
 import { createCity } from './city.js'
 import { Ride, units, duration } from './ride.js'
 import { createCourse } from './course.js'
+import { createEffects } from './effects.js'
 
 const select = selector => document.querySelector(selector)
 const canvas = select('#ride')
@@ -21,6 +22,7 @@ const pedal = createPelican(rider, bike.pedals)
 const coast = createCoast(world, rider)
 const city = createCity(world)
 const course = createCourse(world)
+const effects = createEffects(world, rider)
 const ride = new Ride()
 const sky = new THREE.HemisphereLight(0xe2f3ff, 0xe5e9fa, 2.17)
 world.add(sky)
@@ -152,6 +154,10 @@ select('#play').onclick = event => {
 const main = select('main')
 const overlay = select('.overlay')
 const cue = select('#cue')
+const milestone = select('#milestone')
+let milestoneUntil = 0
+let lastHundred = 0
+let recordShown = false
 const recordKey = 'pelican-ride.best.v2'
 let best = 0
 try { best = Number(localStorage.getItem(recordKey)) || 0 } catch {}
@@ -168,6 +174,10 @@ function enter(mode) {
   main.querySelector('header').inert = false
   overlay.hidden = true
   cue.hidden = true
+  milestone.hidden = true
+  milestoneUntil = 0
+  lastHundred = 0
+  recordShown = false
   if (mode === 'free') {
     Object.assign(view, initial)
     slider.max = 40
@@ -192,9 +202,11 @@ function summary() {
   cue.hidden = true
   main.querySelector('header').inert = true
   overlay.hidden = false
+  overlay.classList.toggle('record', record)
   select('#result').textContent = ride.paused ? '挑战暂停' : record ? '刷新最远纪录！' : '本次骑行结束'
   select('#score').textContent = meters
   select('#passed').textContent = `成功越障 ${ride.cleared} 次`
+  select('#perfect').textContent = `完美 ${ride.perfect} 次`
   select('#topSpeed').textContent = `最高 ${Math.round(ride.speed)} km/h`
   select('#continue').textContent = ride.paused ? '继续挑战' : '再骑一次'
   select('#continue').focus({preventScroll:true})
@@ -233,18 +245,33 @@ document.addEventListener('keydown', event => {
 })
 
 function updateHud() {
-  select('#meters').textContent = Math.floor(ride.meters)
+  const meters = Math.floor(ride.meters)
+  select('#meters').textContent = meters
   select('#velocity').textContent = `${Math.round(ride.speed)} km/h`
+  const hundred = Math.floor(meters / 100)
+  const record = !recordShown && best > 0 && meters > best
+  if (hundred !== lastHundred || record) {
+    lastHundred = hundred
+    if (record) recordShown = true
+    milestoneUntil = ride.elapsed + 1.28
+    milestone.classList.toggle('record', record)
+    milestone.textContent = record ? '刷新最远纪录！' : `${hundred * 100} m  达成！`
+    select('.distance').animate([{transform:'scale(1)'}, {transform:'scale(1.19)'}, {transform:'scale(1)'}], 370)
+    chime(784, 1175, .22)
+  }
+  milestone.hidden = ride.elapsed >= milestoneUntil
   const lead = ride.upcoming.arrival - ride.elapsed
   const ready = ride.airTime >= duration && lead <= (ride.cleared ? .59 : .64) && lead > .32
   cue.className = ''
   cue.hidden = false
-  if (ride.flash > 0) {
-    cue.className = 'clear'
-    cue.textContent = `越障成功  × ${ride.cleared}`
-  } else if (ready) {
+  if (ready) {
     cue.className = 'now'
     cue.textContent = '↑  现在跳！'
+  } else if (ride.flash > 0) {
+    const chain = ride.cleared % 5 === 0
+    cue.className = chain ? 'chain' : ride.lastPerfect ? 'perfect' : 'clear'
+    const praise = ride.lastPerfect ? 'Perfect!' : chain ? 'Nice!' : '越障成功'
+    cue.textContent = `${praise}  ${chain ? '连过 ' : '× '}${ride.cleared}`
   } else if (!ride.cleared && ride.airTime >= duration && lead > .64) {
     cue.textContent = lead > 1.6 ? '点击画面或按空格跳跃' : '前方木板，准备起跳'
   } else cue.hidden = true
@@ -268,18 +295,18 @@ document.addEventListener('fullscreenchange', () => toggle(fullscreen, !!documen
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && document.body.classList.contains('immersive')) immersive(false)
 })
-let audio, gain, filter, audible = false
-function chime(start, end, length) {
+let audio, gain, filter, output, audible = false
+function chime(start, end, length, delay = 0) {
   if (!audible) return
   const note = audio.createOscillator()
   const volume = audio.createGain()
-  const now = audio.currentTime
+  const now = audio.currentTime + delay
   note.frequency.setValueAtTime(start, now)
   note.frequency.exponentialRampToValueAtTime(end, now + length)
   volume.gain.setValueAtTime(.001, now)
   volume.gain.linearRampToValueAtTime(.065, now + .01)
   volume.gain.exponentialRampToValueAtTime(.001, now + length)
-  note.connect(volume).connect(audio.destination)
+  note.connect(volume).connect(output)
   note.start(now)
   note.stop(now + length)
 }
@@ -294,12 +321,14 @@ select('#sound').onclick = event => {
     source.loop = true
     filter = audio.createBiquadFilter()
     gain = audio.createGain()
+    output = audio.createGain()
     gain.gain.value = 0
-    source.connect(filter).connect(gain).connect(audio.destination)
+    source.connect(filter).connect(gain).connect(output).connect(audio.destination)
     source.start()
   }
   audio.resume()
   audible = !audible
+  output.gain.setTargetAtTime(audible ? 1 : 0, audio.currentTime, .009)
   needFrame = true
   toggle(event.currentTarget, audible, audible ? '关闭音效' : '开启音效')
 }
@@ -314,19 +343,20 @@ function updateCamera(jump, speed) {
   const portrait = clamp((1.3 - camera.aspect) / .9, 0, 1)
   const bounce = jump.height * .18 - jump.land * .062
   followPosition.setFromCartesianCoords(-10.4 - portrait * .7, 4.6 + portrait * .74 + bounce - orbitHeight, 6.17 - portrait * 3.38)
-  const yaw = view.yaw + shortestTurn(followPosition.theta - view.yaw) * blend
+  const closeUp = THREE.MathUtils.smoothstep(ride.crash, 0, .69)
+  const yaw = view.yaw + shortestTurn(followPosition.theta - view.yaw) * blend + closeUp * 1.18
   const polar = mix(Math.PI / 2 - view.pitch, followPosition.phi, blend)
   const front = Math.sin(view.yaw) ** 2
   const framing = span * (1 + front * (.068 + .24 * view.pitch)) / view.zoom
   const freeFov = THREE.MathUtils.radToDeg(2 * Math.atan(framing / 28))
   const raceFov = 45 + portrait * 9 + 9 * Math.tanh((speed - 18) / 50)
   const pullBack = 1 - (1 - blend) ** 2
-  camera.fov = mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend)
+  camera.fov = mix(mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend), 35 + portrait * 17, closeUp)
   camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
   camera.position.setFromSphericalCoords(mix(14, followPosition.radius, blend), polar, yaw)
   const center = orbitHeight + jump.height * .87 * (1 - blend)
   camera.position.y += center
-  camera.lookAt(5.8 * blend ** 4, mix(center, 2.85 - portrait * .38 + bounce, blend), 0)
+  camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), mix(center, 2.85 - portrait * .38 + bounce, blend), 0)
   return yaw
 }
 
@@ -338,8 +368,16 @@ function render(time) {
   const previous = ride.mode
   const cleared = ride.cleared
   const dust = ride.dust
+  const airTime = ride.airTime
+  const previousSpeed = ride.speed
   ride.advance(delta)
-  if (ride.cleared !== cleared) chime(660, 990, .17)
+  if (ride.cleared !== cleared) {
+    chime(660, ride.lastPerfect ? 1320 : 990, .17)
+    if (ride.lastPerfect) chime(988, 1318, .16, .09)
+    if (ride.cleared % 5 === 0) chime(1318, 1760, .2, .18)
+  }
+  if ((airTime === 0 && ride.airTime > 0) || ride.airTime < airTime) chime(225, 620, .15)
+  if (Math.floor(ride.speed / 5) > Math.floor(previousSpeed / 5)) chime(370, 555, .22)
   if (ride.dust < dust) chime(132, 54, .109)
   if (previous !== ride.mode) {
     if (ride.mode === 'crash') chime(215, 63, .34)
@@ -355,15 +393,16 @@ function render(time) {
     main.classList.remove('launching')
     updateHud()
   }
-  const impact = Math.sin(Math.min(1, ride.crash / .54) * Math.PI) ** 2
-  rider.position.y = jump.height + impact * .187
-  rider.rotation.z = jump.angle - impact * .13
+  const impact = Math.sin(Math.min(1, ride.crash / .85) * Math.PI) ** 2
+  const settle = 1 - THREE.MathUtils.smoothstep(ride.crash, .1, .78)
+  rider.rotation.z = jump.angle * settle - impact * .32
+  rider.position.y = jump.height * settle + impact * .475
   bodyShadow.material.opacity = .24 / (1 + jump.height)
   bodyShadow.scale.setScalar(1 + jump.height * .24)
   frontShadow.material.opacity = .45 * Math.max(0, 1 - jump.front * 1.7)
   rearShadow.material.opacity = .45 * Math.max(0, 1 - jump.rear * 1.7)
   bike.update(phase, distance)
-  pedal(phase, jump, impact)
+  pedal(phase, jump, impact, ride.crash)
   course(ride)
   for (const key in view) {
     view[key] = THREE.MathUtils.damp(view[key], target[key], 16, delta)
@@ -373,6 +412,7 @@ function render(time) {
   view.yaw -= turns * tau
   target.yaw -= turns * tau
   const yaw = updateCamera(jump, speed)
+  effects(ride, camera)
   if (audio) {
     const wind = Math.tanh(speed / 70)
     filter.frequency.setTargetAtTime(340 + wind * 1260 + 75 * Math.sin(distance * .9), audio.currentTime, .08)

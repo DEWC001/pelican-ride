@@ -31,6 +31,7 @@ function glasses(head) {
     oval(shades, 0xffd077, [-.23, .113, .617 * side], [.026, .026, .014])
   }
   tube(shades, dark, [[.11, .06, -.134], [.15, .09, 0], [.11, .06, .134]], .036)
+  return shades
 }
 
 function cap(head) {
@@ -56,6 +57,7 @@ function cap(head) {
     tube(hat, white, Array.from({ length: 20 }, (_, index) => panel(index / 19, 0)), .009)
     oval(hat, 0x9e181c, [-.253, .245, side * .444], [.034, .031, .019])
   }
+  return hat
 }
 
 function createHead(body) {
@@ -72,9 +74,7 @@ function createHead(body) {
   loft(head, 0x9a411f, [[.28, -.025, 0, 0], [.45, -.072, .038, .392], [.72, -.111, .044, .406], [1.38, -.162, .034, .276], [1.86, -.193, .032, .131], [1.979, -.206, 0, 0]])
   loft(head, 0xffb72e, [[.309, .011, 0, 0], [.489, -.009, .072, .396], [.682, -.014, .089, .413], [.941, -.041, .083, .372], [1.418, -.084, .077, .27], [1.83, -.122, .068, .149], [1.965, -.178, .076, .088], [1.974, -.251, 0, 0]])
   for (const side of [-1, 1]) oval(head, 0xb65515, [.883, .01, .29 * side], [.068, .016, .024], -.12)
-  glasses(head)
-  cap(head)
-  return head
+  return { head, shades: glasses(head), hat: cap(head) }
 }
 
 function scarf(body) {
@@ -146,25 +146,40 @@ export function createPelican(parent, pedals) {
     }
     wings.push(wing)
   }
-  const head = createHead(body)
+  const { head, shades, hat } = createHead(body)
   const ribbons = scarf(body)
   const legs = pedals.map((pedal, index) => leg(parent, pedal, index ? 1 : -1))
   const grip = new THREE.Vector3()
   const axis = new THREE.Vector3(0, 0, 1)
   const shoulder = new THREE.Vector3(-1.39, .392, 0)
-  return (phase, jump, impact) => {
+  const spread = new THREE.Vector3()
+  return (phase, jump, impact, crash) => {
     const bob = .027 * Math.sin(2 * phase - .42) * (1 - jump.lock) + jump.crouch
     const lean = jump.lean - .19 * impact
     const shift = jump.shift + .22 * impact
     body.rotation.z = lean
     body.position.set(shift + 2.165 * Math.sin(lean), bob + 2.165 * (1 - Math.cos(lean)), 0)
-    head.rotation.z = .022 * Math.sin(2 * phase - 1.15) - lean * .6 - jump.angle * .6
+    const flap = THREE.MathUtils.smoothstep(crash, .03, .34) * (1 - THREE.MathUtils.smoothstep(crash, .91, 1.4))
+    const toss = Math.max(0, 1 - ((crash - .52) / .41) ** 2)
+    const slip = THREE.MathUtils.smoothstep(crash, .14, .53)
+    head.rotation.z = .022 * Math.sin(2 * phase - 1.15) - lean * .6 - jump.angle * .6 + .12 * flap
+    head.rotation.y = -.135 - .76 * THREE.MathUtils.smoothstep(crash, .17, .81)
+    hat.position.set(-.091 + .31 * toss, .364 + .764 * toss, 0)
+    hat.rotation.z = .128 + .65 * toss - .09 * slip
+    shades.position.set(.58 + .166 * slip, .139 - .091 * slip, 0)
+    shades.rotation.x = .16 * slip
     for (const wing of wings) {
       grip.set(grips[0] - body.position.x, grips[1] - body.position.y, 0).applyAxisAngle(axis, -lean)
       wing.position.set(grip.x, grip.y, wing.position.z)
       grip.set(grips[0] + shoulder.x - grip.x, grips[1] + shoulder.y - grip.y, 0)
       wing.rotation.z = Math.atan2(grip.y, grip.x) - Math.atan2(shoulder.y, shoulder.x)
       wing.scale.x = grip.length() / shoulder.length()
+      wing.rotation.y = -Math.sign(wing.scale.z) * flap * 1.31
+      wing.rotation.z += flap * (.65 + .25 * Math.sin(crash * 18))
+      if (flap) {
+        const base = spread.copy(shoulder).multiply(wing.scale).applyEuler(wing.rotation)
+        wing.position.set(grips[0] + shoulder.x - base.x, grips[1] + shoulder.y - base.y, Math.sign(wing.scale.z) * grips[2] - base.z)
+      } else wing.position.z = Math.sign(wing.scale.z) * grips[2]
     }
     for (const move of ribbons) move(phase)
     for (const move of legs) move(bob - .516 * Math.sin(lean), shift + .516 * (1 - Math.cos(lean)))

@@ -3,9 +3,13 @@ import { axle, radius, crank } from './bike.js'
 export const units = 2.35
 export const obstacles = [
   { kind: 'board', height: .32, length: .45, unlock: 0 },
+  { kind: 'buoy', height: .49, length: .61, unlock: 30 },
   { kind: 'barrier', height: .76, length: .4, unlock: 50 },
+  { kind: 'cooler', height: .65, length: .74, unlock: 75 },
   { kind: 'box', height: .72, length: .69, unlock: 100 },
+  { kind: 'cone', height: .81, length: .57, unlock: 125 },
   { kind: 'tire', height: .39, length: 1.07, unlock: 150 },
+  { kind: 'drum', height: .74, length: .74, unlock: 175 },
   { kind: 'log', height: .62, length: .62, unlock: 200 }
 ]
 
@@ -68,7 +72,7 @@ function nextObstacle(previous) {
   const seconds = double ? 1.65 : 3.5 - 1.7 * difficulty + Math.random() * (1.37 - .64 * difficulty)
   const arrival = previous.arrival + seconds
   const at = raceDistance(arrival)
-  const choices = obstacles.filter(item => item.unlock <= at)
+  const choices = obstacles.filter(item => item.unlock <= at && item.kind !== previous.kind)
   return { ...choices[Math.floor(Math.random() * choices.length)], at, arrival, double }
 }
 
@@ -85,6 +89,10 @@ export class Ride {
     this.elapsed = 0
     this.meters = 0
     this.cleared = 0
+    this.perfect = 0
+    this.lastPerfect = false
+    this.rainbow = 0
+    this.takeoff = -1
     this.paused = false
     if (!transition) {
       this.travel = 0
@@ -131,6 +139,7 @@ export class Ride {
       return
     }
     this.airTime = 0
+    this.takeoff = this.elapsed
     this.level = Math.round(this.phase / Math.PI) * Math.PI
     this.buffered = false
   }
@@ -139,7 +148,7 @@ export class Ride {
     if (this.paused || this.mode === 'over') return
     if (this.mode === 'crash') {
       this.crash += delta
-      if (this.crash > .62) this.mode = 'over'
+      if (this.crash > 1.45) this.mode = 'over'
       return
     }
     const steps = Math.ceil(delta * Math.max(120, this.speed * units / 3.6 / .25))
@@ -153,6 +162,7 @@ export class Ride {
       this.travel += progress
       if (this.mode === 'race') this.meters = raceDistance(this.elapsed)
       this.flash = Math.max(0, this.flash - elapsed)
+      this.rainbow = Math.max(0, this.rainbow - elapsed)
       this.dust = this.airTime < .84 && this.airTime + elapsed >= .84 ? 0 : Math.min(1, this.dust + elapsed * 3.6)
       this.airTime = Math.min(duration, this.airTime + elapsed)
       this.jump = pose(this.airTime)
@@ -169,8 +179,11 @@ export class Ride {
       }
       if (gap < -axle - radius - obstacle.length / 2) {
         obstacle.cleared = true
+        this.lastPerfect = Math.abs(obstacle.arrival - this.takeoff - .45) <= .065
+        if (this.lastPerfect) this.perfect++
         this.cleared++
-        this.flash = .56
+        this.flash = .8
+        if (this.cleared % 10 === 0) this.rainbow = 3.6
       }
       if (this.queue[0].at < this.meters - 8) this.queue.shift()
       this.fill()

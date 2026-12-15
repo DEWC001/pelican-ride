@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { box, flat, group, oval, ring, rod } from './geometry.js'
+import { box, flat, group, mesh, oval, ring, rod } from './geometry.js'
 import { units, duration } from './ride.js'
 import { scenery } from './scenery.js'
 
@@ -39,6 +39,37 @@ function build(parent, kind) {
     for (const across of [-1.09, 0, 1.09]) {
       ring(model, black, [0, .195, across], .34, .195).rotation.x = Math.PI / 2
       ring(model, 0xf99833, [0, .353, across], .46, .022).rotation.x = Math.PI / 2
+    }
+  } else if (kind === 'buoy') {
+    for (const across of [-1.1, 0, 1.1]) {
+      rod(model, 0xf9692a, [0, .244, across - .53], [0, .244, across + .53], .243)
+      for (const side of [-1, 1]) {
+        ring(model, ivory, [0, .244, across + side * .302], .213, .045)
+        rod(model, black, [0, .244, across + side * .528], [0, .244, across + side * .559], .094)
+      }
+    }
+  } else if (kind === 'cooler') {
+    for (const across of [-1, 0, 1]) {
+      box(model, across ? 0x0087b0 : 0xf25440, [0, .27, across], [.72, .54, .94], .075)
+      box(model, ivory, [0, .567, across], [.745, .162, .974], .052)
+      box(model, black, [-.361, .448, across], [.054, .162, .183], .021)
+      box(model, ivory, [-.362, .22, across], [.029, .068, .42], .012)
+    }
+  } else if (kind === 'cone') {
+    for (const across of [-1.36, -.68, 0, .68, 1.36]) {
+      box(model, black, [0, .061, across], [.57, .122, .57], .051)
+      const bands = [.235, .168, .111, .046]
+      for (let index = 0; index < 3; index++) {
+        const geometry = new THREE.CylinderGeometry(bands[index + 1], bands[index], .232, 16)
+        mesh(model, geometry, index === 1 ? ivory : orange, [0, .232 + .23 * index, across])
+      }
+    }
+  } else if (kind === 'drum') {
+    rod(model, 0x2363ae, [0, .37, -1.49], [0, .37, 1.49], .37)
+    for (const side of [-1, 1]) {
+      rod(model, 0xfbc337, [0, .37, .42 * side], [0, .37, .78 * side], .378)
+      ring(model, black, [0, .37, 1.45 * side], .347, .032)
+      ring(model, ivory, [0, .37, 1.126 * side], .352, .028)
     }
   } else {
     rod(model, 0x995430, [0, .31, -1.74], [0, .31, 1.74], .31)

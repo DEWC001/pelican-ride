@@ -21,13 +21,16 @@
         <button id="pause" title="暂停挑战" aria-label="暂停挑战"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
       </div>
     </header>
-    <div class="hud"><div><span id="meters">0</span> m</div><small id="velocity">18 km/h</small></div>
+    <div class="hud"><div class="distance"><span id="meters">0</span> m</div><small id="velocity">18 km/h</small>
+      <div class="route"><span id="district">阳光海岸</span><div id="progress"></div></div>
+      <div id="milestone" hidden></div>
+    </div>
     <div id="cue" hidden></div>
     <div class="overlay" hidden>
       <div class="summary" role="dialog" aria-modal="true" aria-labelledby="result">
         <h2 id="result">挑战暂停</h2>
         <div class="total"><strong id="score">0</strong> m</div>
-        <div class="stats"><span id="passed"></span><span id="topSpeed"></span></div>
+        <div class="stats"><span id="passed"></span><span id="perfect"></span><span id="topSpeed"></span></div>
         <button class="primary" id="continue">继续挑战</button>
         <button id="back">返回首页</button>
       </div>
