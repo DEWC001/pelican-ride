@@ -36,6 +36,25 @@ function sky(world) {
   const dome = new THREE.Mesh(new THREE.CylinderGeometry(170, 170, 100, 192, 1, true), new THREE.MeshBasicMaterial({map, side: THREE.BackSide, fog: false, depthWrite: false}))
   dome.renderOrder = -2
   world.add(dome)
+  const sunset = texture(4, 256, (ink, width, height) => {
+    const wash = ink.createLinearGradient(0, 0, 0, height)
+    wash.addColorStop(0, '#6259a0')
+    wash.addColorStop(.25, '#ed8299')
+    wash.addColorStop(.44, '#ffbe65')
+    wash.addColorStop(.58, '#fff3b5')
+    wash.addColorStop(1, '#ffac76')
+    ink.fillStyle = wash
+    ink.fillRect(0, 0, width, height)
+  })
+  sunset.wrapT = THREE.ClampToEdgeWrapping
+  const dusk = new THREE.Mesh(dome.geometry, new THREE.MeshBasicMaterial({map: sunset, transparent: true, side: THREE.BackSide, fog: false, depthWrite: false}))
+  dusk.renderOrder = -1
+  world.add(dusk)
+  const disc = new THREE.Mesh(new THREE.SphereGeometry(4.9, 36, 18), new THREE.MeshBasicMaterial({color: 0xffefab, transparent: true, fog: false, depthWrite: false}))
+  disc.position.set(58, 9.8, -21)
+  world.add(disc)
+  const daySky = world.background.clone(), nightSky = new THREE.Color(0x6368ab)
+  const dayFog = world.fog.color.clone(), nightFog = new THREE.Color(0xffc18d)
   const land = scenery()
   for (let index = 0; index < 42; index++) {
     const angle = index * tau / 42
@@ -58,6 +77,13 @@ function sky(world) {
     bird.rotation.z = .155
     bird.scale.setScalar(size)
     world.add(bird)
+  }
+  return warmth => {
+    dusk.visible = disc.visible = warmth > 0
+    dusk.material.opacity = warmth * .86
+    disc.material.opacity = warmth
+    world.background.copy(daySky).lerp(nightSky, warmth)
+    world.fog.color.copy(dayFog).lerp(nightFog, warmth)
   }
 }
 
@@ -108,7 +134,10 @@ function harbor(world) {
   })
   sea.wrapT = THREE.ClampToEdgeWrapping
   sea.repeat.x = 20
-  ground(world, 0xffffff, -137, 261, -.24, sea)
+  const water = ground(world, 0xffffff, -137, 261, -.24, sea)
+  const reflection = new THREE.InstancedMesh(new THREE.OctahedronGeometry(), new THREE.MeshBasicMaterial({ color: 0xffdb84, transparent: true, depthWrite: false }), 46)
+  world.add(reflection)
+  const sunset = new THREE.Color(0xff9a91)
   const shimmer = new THREE.InstancedMesh(new THREE.OctahedronGeometry(), new THREE.MeshBasicMaterial({color: 0xffffff}), 140)
   const sparkle = new THREE.Object3D()
   world.add(shimmer)
@@ -149,7 +178,20 @@ function harbor(world) {
     boat.rotation.y = Math.atan2(-left, -depth) * .55
     return boat
   })
-  return distance => {
+  return (distance, warmth) => {
+    reflection.visible = warmth > 0
+    reflection.material.opacity = warmth * .76
+    water.material.color.setHex(0xffffff).lerp(sunset, warmth)
+    if (warmth) {
+      for (let index = 0; index < reflection.count; index++) {
+        const along = index / reflection.count
+        sparkle.position.set(20 + along * 40, -.191, -7.8 - along * 13.2 + noise(index) * 1.5)
+        sparkle.scale.set(.139, .021, .4 + noise(index + 777) * 2 + .3 * Math.sin(index + distance * .4))
+        sparkle.updateMatrix()
+        reflection.setMatrixAt(index, sparkle.matrix)
+      }
+      reflection.instanceMatrix.needsUpdate = true
+    }
     sea.offset.x = distance / 26 % 1
     for (let index = 0; index < 70; index++) {
       const radius = .062 * (1 + Math.sin(index * 12.1 + distance * .74))
@@ -187,13 +229,14 @@ function wind(rider) {
 }
 
 export function createCoast(world, rider) {
-  sky(world)
+  const daylight = sky(world)
   const promenade = road(world)
   const waves = harbor(world)
   const breeze = wind(rider)
-  return (distance, speed, yaw) => {
+  return (distance, speed, yaw, warmth) => {
+    daylight(warmth)
     promenade(distance)
-    waves(distance)
+    waves(distance, warmth)
     breeze(distance, speed, yaw)
   }
 }

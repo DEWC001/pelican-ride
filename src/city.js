@@ -7,7 +7,7 @@ const glass = 0x44849a
 const walls = [0xffb693, 0xffda80, 0xfeecbd, 0x8addcd, 0xffb6a1, 0xb0dcf0]
 const shades = [0xf15345, 0x1d9989, 0x448ec1, 0xed7349, 0x359a8e, 0xef5361]
 
-function shop(add, left, front, type, levels) {
+export function shop(add, left, front, type, levels) {
   const height = levels * 1.49 + 2.13
   const wall = walls[type]
   const trim = shades[type]
@@ -47,7 +47,7 @@ function shop(add, left, front, type, levels) {
   }
 }
 
-function palm(add, left, depth, height) {
+export function palm(add, left, depth, height) {
   const length = height * .38
   add('tower', 0xad7152, [left - .19, height / 2, depth], [.245, height, .245], [0, 0, -.38 / height])
   for (let index = 0; index < 9; index++) {
@@ -58,7 +58,7 @@ function palm(add, left, depth, height) {
       const radius = length * (step + .5) / 3
       const sway = rise + .32 - .28 * step
       const point = [left + radius * Math.cos(angle), height + radius * sway, depth + radius * Math.sin(angle)]
-      add('ball', color, point, [length * .53, .16, length * (.26 - .048 * step)], [0, -angle, sway - .29 * step])
+      add('leaf', color, point, [length * .53, .16, length * (.26 - .048 * step)], [0, -angle, sway - .29 * step])
     }
   }
   add('ball', 0x88613c, [left, height - .13, depth], [.47, .4, .47])
@@ -82,7 +82,7 @@ function skyline(world) {
   city.build(world)
 }
 
-function ferrisWheel(world) {
+export function ferrisWheel(world) {
   const fair = group(world, [4.4, 6.17, 40])
   fair.scale.setScalar(.765)
   fair.rotation.y = .2

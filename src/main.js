@@ -8,6 +8,7 @@ import { createCity } from './city.js'
 import { Ride, units, duration } from './ride.js'
 import { createCourse } from './course.js'
 import { createEffects } from './effects.js'
+import { createRoute } from './route.js'
 
 const select = selector => document.querySelector(selector)
 const canvas = select('#ride')
@@ -23,6 +24,7 @@ const coast = createCoast(world, rider)
 const city = createCity(world)
 const course = createCourse(world)
 const effects = createEffects(world, rider)
+const route = createRoute(world)
 const ride = new Ride()
 const sky = new THREE.HemisphereLight(0xe2f3ff, 0xe5e9fa, 2.17)
 world.add(sky)
@@ -39,6 +41,7 @@ world.add(sun)
 const rim = new THREE.DirectionalLight(0xfff9eb, 1.87)
 rim.position.set(-4, 5, -4)
 world.add(rim)
+const daylight = sun.color.clone(), golden = new THREE.Color(0xffa351)
 
 const blot = document.createElement('canvas')
 blot.width = blot.height = 128
@@ -352,10 +355,11 @@ function updateCamera(jump, speed) {
   const raceFov = 45 + portrait * 9 + 9 * Math.tanh((speed - 18) / 50)
   const pullBack = 1 - (1 - blend) ** 2
   camera.fov = mix(mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend), 35 + portrait * 17, closeUp)
-  camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
   camera.position.setFromSphericalCoords(mix(14, followPosition.radius, blend), polar, yaw)
   const center = orbitHeight + jump.height * .87 * (1 - blend)
   camera.position.y += center
+  camera.near = ride.crash ? Math.max(.1, camera.position.z - 5.23) : .1
+  camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
   camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), mix(center, 2.85 - portrait * .38 + bounce, blend), 0)
   return yaw
 }
@@ -418,7 +422,10 @@ function render(time) {
     filter.frequency.setTargetAtTime(340 + wind * 1260 + 75 * Math.sin(distance * .9), audio.currentTime, .08)
     gain.gain.setTargetAtTime(audible && playing ? .035 + wind * .168 : 0, audio.currentTime, .1)
   }
-  coast(distance, speed, yaw)
+  const warmth = route(ride)
+  sun.color.copy(daylight).lerp(golden, warmth)
+  sky.intensity = 2.17 - .52 * warmth
+  coast(distance, speed, yaw, warmth)
   city(distance)
   renderer.render(world, camera)
 }

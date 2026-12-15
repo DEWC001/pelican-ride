@@ -25,6 +25,7 @@ export function ground(world, color, depth, width, elevation = 0, map = null) {
 const shapes = {
   block: new THREE.BoxGeometry(),
   ball: new THREE.SphereGeometry(.5, 12, 8),
+  leaf: new THREE.SphereGeometry(.5, 6, 4),
   pole: new THREE.CylinderGeometry(.5, .5, 1, 12),
   cone: new THREE.ConeGeometry(.5, 1, 12),
   rock: new THREE.DodecahedronGeometry(.5),
