@@ -1,0 +1,56 @@
+@import '@fontsource/racing-sans-one/latin-400.css';
+
+:root { --ink: #123655; --red: #fa493a; font: 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif; color: var(--ink); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: linear-gradient(#78ccf1,#dcfcff 56%,#64d7df 56%,#9eebe5 68%,#f6dbb1 68%,#ffefd3); user-select: none; }
+main, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#ride { cursor: grab; touch-action: none; }
+#ride:active { cursor: grabbing; }
+header, footer { position: absolute; display: flex; align-items: center; pointer-events: none; }
+header { inset: max(30px,env(safe-area-inset-top)) 3.2% auto; justify-content: space-between; }
+h1 { display: flex; align-items: center; gap: 5px; font: 400 clamp(28px,2.65vw,46px)/1 'Racing Sans One',sans-serif; letter-spacing: -.045em; margin: 0; filter: drop-shadow(0 1px 2px #fff8); }
+h1 svg { width: .98em; fill: var(--red); transform: skewX(11deg); }
+.tools { display: flex; gap: 12px; }
+.immersive :is(h1, #sound, footer) { display: none; }
+.immersive header { justify-content: flex-end; }
+button, section { pointer-events: auto; background: #fffdf7ee; border: 1px solid #fff9; box-shadow: 0 5px 15px #16426712, 0 2px 4px #16426708; border-radius: 60px; }
+button { display: grid; place-items: center; padding: 0; width: 46px; height: 46px; cursor: pointer; color: inherit; transition: transform .18s, background .18s; }
+button:hover { background: white; transform: translateY(-2px); }
+button:active { transform: scale(.92); }
+:focus-visible { outline: 3px solid #137ca4; outline-offset: 3px; }
+button svg, .hint svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+button .on, button.active .off { display: none; }
+button.active .on { display: block; }
+footer { bottom: max(3.3vh, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); flex-direction: column; gap: 16px; }
+section { display: flex; align-items: center; gap: 19px; padding: 12px 17px 12px 12px; background: #fffef8f5; box-shadow: 0 10px 32px #6c503321, 0 2px 6px #785e4120; }
+#play { color: white; background: var(--red); width: 48px; height: 48px; border: 0; box-shadow: 0 3px 8px #ed58342e; }
+#play:hover { background: #ed382b; }
+#play svg { width: 24px; height: 24px; stroke: none; fill: currentColor; }
+.speed { display: flex; align-items: baseline; gap: 5px; }
+output { width: 1.22em; text-align: center; font: 400 32px/1 'Racing Sans One',sans-serif; font-variant-numeric: tabular-nums; }
+.speed span { font-size: 14px; font-weight: 650; }
+input { --percent: 43.59%; appearance: none; cursor: pointer; height: 30px; width: clamp(118px,16vw,246px); padding: 0; margin: 0; background: transparent; }
+input::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(to right,var(--red) var(--percent),#dce4e6 var(--percent)); border-radius: 20px; }
+input::-webkit-slider-thumb { appearance: none; margin-top: -7px; width: 20px; height: 20px; border: 3px solid white; background: var(--red); border-radius: 50%; box-shadow: 0 1px 5px #4b26184f; }
+input::-moz-range-track { height: 6px; background: #dce4e6; border-radius: 20px; }
+input::-moz-range-progress { height: 6px; background: var(--red); border-radius: 20px; }
+input::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid white; background: var(--red); border-radius: 50%; }
+i { height: 25px; width: 1px; background: #d6dedd; margin: 0 -10px 0 3px; }
+#reset { box-shadow: none; border: 0; background: transparent; width: 37px; height: 37px; }
+#reset:hover { color: var(--red); }
+.hint { display: flex; gap: 7px; align-items: center; font-size: 13px; letter-spacing: .04em; font-weight: 500; color: #465560; }
+.hint svg { width: 17px; height: 17px; stroke-width: 1.8; }
+b { width: 3px; height: 3px; background: currentColor; opacity: .6; border-radius: 50%; margin: 0 8px; }
+@media (pointer: coarse) { .hint span { font-size: 0; } .hint span:after { content: '双指缩放'; font-size: 13px; } }
+@media (max-width: 620px), (max-height: 680px) {
+  header { inset: max(18px, env(safe-area-inset-top)) 5% auto; }
+  .tools { gap: 8px; }
+  button, #play { width: 40px; height: 40px; }
+  section { padding: 9px 10px; gap: 10px; }
+  output { font-size: 26px; }
+  .speed span { font-size: 12px; }
+  input { width: clamp(75px, 31vw, 175px); }
+  i { margin: 0 -6px 0 1px; }
+  footer { gap: 12px; bottom: max(4vh,env(safe-area-inset-bottom)); }
+}
+@media (max-height: 570px) { .hint { display: none; } footer { bottom: 2vh; } section { padding: 5px 9px 5px 5px; } }
