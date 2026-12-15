@@ -15,8 +15,13 @@ const smooth = value => {
   return part * part * (3 - 2 * part)
 }
 
-export function speedAt(meters) {
-  return 18 + 18 * Math.min(1, meters / 1100) ** .83
+const acceleration = .15
+export function speedAt(seconds) {
+  return 18 + acceleration * seconds
+}
+
+function raceDistance(seconds) {
+  return (18 + .5 * acceleration * seconds) * seconds / 3.6
 }
 
 function arc(time, start, end) {
@@ -58,44 +63,61 @@ function hits(obstacle, gap, jump) {
 }
 
 function nextObstacle(previous) {
-  const speed = speedAt(previous.at) / 3.6
   const difficulty = Math.min(1, previous.at / 1000)
   const double = previous.at >= 400 && !previous.double && Math.random() < .21
   const seconds = double ? 1.65 : 3.5 - 1.7 * difficulty + Math.random() * (1.37 - .64 * difficulty)
-  const at = previous.at + seconds * speed
+  const arrival = previous.arrival + seconds
+  const at = raceDistance(arrival)
   const choices = obstacles.filter(item => item.unlock <= at)
-  return { ...choices[Math.floor(Math.random() * choices.length)], at, double }
+  return { ...choices[Math.floor(Math.random() * choices.length)], at, arrival, double }
 }
 
 export class Ride {
   constructor() {
-    this.reset('home')
+    this.reset('free')
   }
 
-  reset(mode) {
+  reset(mode, transition = 0) {
+    this.entrySpeed = transition ? this.speed : 18
+    this.transition = transition
+    this.remaining = transition
     this.mode = mode
+    this.elapsed = 0
     this.meters = 0
     this.cleared = 0
     this.paused = false
-    this.airTime = duration
-    this.jump = pose(duration)
+    if (!transition) {
+      this.travel = 0
+      this.airTime = duration
+      this.jump = pose(duration)
+      this.phase = .52
+      this.dust = 1
+    }
     this.buffered = false
-    this.phase = .52
     this.crash = 0
     this.flash = 0
-    this.dust = 1
-    this.queue = mode === 'race' ? [{ ...obstacles[0], at: 22 }] : []
+    this.queue = mode === 'race' ? [{ ...obstacles[0], at: raceDistance(4.4), arrival: 4.4 }] : []
     this.fill()
   }
 
   fill() {
     if (this.mode !== 'race') return
-    while (this.queue.at(-1).at < this.meters + 41) this.queue.push(nextObstacle(this.queue.at(-1)))
+    while (this.queue.at(-1).arrival < this.elapsed + 8) this.queue.push(nextObstacle(this.queue.at(-1)))
+  }
+
+  get blend() {
+    return this.remaining ? smooth(1 - this.remaining / this.transition) : 1
   }
 
   get speed() {
-    if (this.mode === 'free') return this.freeSpeed ?? 18
-    return this.mode === 'home' ? 18 : speedAt(this.meters)
+    if (this.mode === 'free') return this.entrySpeed + acceleration * this.elapsed
+    if (this.remaining) return this.entrySpeed + (18 - this.entrySpeed) * this.blend
+    return speedAt(this.elapsed)
+  }
+
+  setFreeSpeed(speed) {
+    this.entrySpeed = speed
+    this.elapsed = 0
   }
 
   get upcoming() {
@@ -120,11 +142,16 @@ export class Ride {
       if (this.crash > .62) this.mode = 'over'
       return
     }
-    const steps = Math.ceil(delta * 120)
+    const steps = Math.ceil(delta * Math.max(120, this.speed * units / 3.6 / .25))
     for (let index = 0; index < steps; index++) {
       const elapsed = delta / steps
-      const progress = this.speed / 3.6 * elapsed
-      this.meters += progress
+      const speed = this.speed
+      const entering = Math.min(this.remaining, elapsed)
+      this.remaining -= entering
+      this.elapsed += elapsed - entering
+      const progress = (speed + this.speed) * .5 / 3.6 * elapsed
+      this.travel += progress
+      if (this.mode === 'race') this.meters = raceDistance(this.elapsed)
       this.flash = Math.max(0, this.flash - elapsed)
       this.dust = this.airTime < .84 && this.airTime + elapsed >= .84 ? 0 : Math.min(1, this.dust + elapsed * 3.6)
       this.airTime = Math.min(duration, this.airTime + elapsed)
@@ -133,7 +160,7 @@ export class Ride {
         this.phase += (this.level - this.phase) * Math.min(1, elapsed / (.17 - this.airTime))
       } else this.phase += progress * Math.PI * 2 / 4.82 * (1 - this.jump.lock)
       if (this.airTime === duration && this.buffered) this.hop()
-      if (this.mode !== 'race') continue
+      if (this.mode !== 'race' || this.remaining) continue
       const obstacle = this.upcoming
       const gap = (obstacle.at - this.meters) * units
       if (hits(obstacle, gap, this.jump)) {

@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E🚲%3C/text%3E%3C/svg%3E">
 </head>
 <body>
-  <main data-mode="home">
+  <main data-mode="free">
     <canvas id="ride" aria-label="鹈鹕在滨海路骑行，拖拽环绕查看海岸和城市，滚轮缩放" tabindex="0"></canvas>
     <header>
       <div class="brand">
@@ -16,19 +16,11 @@
         <div class="best"><svg viewBox="0 0 24 24"><path fill="#eda32c" d="M8 4H2v3q0 6 8 7v-2Q4 11 4 6h4m8-2h6v3q0 6-8 7v-2q6-1 6-6h-4M11 14v5H7v2h10v-2h-4v-5"/><path fill="#ffc141" d="M6 2h12v6q0 8-6 8T6 8Z"/></svg>最远 <strong id="best">0 m</strong></div>
       </div>
       <div class="tools">
-        <button id="home" title="返回首页" aria-label="返回首页"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v10h-6v-7H9v7H3Z"/></svg></button>
         <button id="sound" aria-label="开启音效" title="开启音效"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button>
         <button id="fullscreen" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/><path class="on" d="M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5"/></svg></button>
         <button id="pause" title="暂停挑战" aria-label="暂停挑战"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
       </div>
     </header>
-    <div class="menu">
-      <div class="actions">
-        <button class="primary" id="start"><svg viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M5 5q0-3 3-1l12 7q2 1 0 2L8 20q-3 2-3-1Z"/></svg>开始挑战</button>
-        <button class="secondary" id="free"><svg viewBox="0 0 24 24"><circle cx="5" cy="16" r="4"/><circle cx="19" cy="16" r="4"/><path d="M5 16l4-8h7l-5 8H5m6 0L7 5H5m14 11-4-12h3"/></svg>自由骑行</button>
-      </div>
-      <div class="guide">点击画面<span class="keyboard">或按 <kbd>空格</kbd></span> 跳过障碍</div>
-    </div>
     <div class="hud"><div><span id="meters">0</span> m</div><small id="velocity">18 km/h</small></div>
     <div id="cue" hidden></div>
     <div class="overlay" hidden>
@@ -41,6 +33,7 @@
       </div>
     </div>
     <footer>
+      <div class="controls">
       <section aria-label="骑行控制">
         <button id="play" aria-label="暂停骑行" title="暂停骑行"><svg viewBox="0 0 24 24"><path class="off" d="M6 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H7q-1 0-1-1ZM14 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1h-2q-1 0-1-1Z"/><path class="on" d="M6 5q0-2 2-1l12 7q1 1 0 2L8 20q-2 1-2-1Z"/></svg></button>
         <div class="speed"><output for="speed">18</output><span>km/h</span></div>
@@ -48,6 +41,8 @@
         <i></i>
         <button id="reset" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.7 9A8.5 8.5 0 1 1 4 16"/></svg></button>
       </section>
+      <button class="primary" id="start"><svg viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M5 5q0-3 3-1l12 7q2 1 0 2L8 20q-3 2-3-1Z"/></svg>开始挑战</button>
+      </div>
       <div class="hint">拖拽环视<b></b><span>滚轮缩放</span><b></b>点击跳跃</div>
     </footer>
   </main>

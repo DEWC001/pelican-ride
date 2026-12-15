@@ -62,6 +62,10 @@ const frontShadow = shadow(1.37, 0, 1.32, .59, .45)
 const initial = { yaw: .39, pitch: .03, zoom: 1 }
 const target = { ...initial }, view = { ...initial }
 const clamp = THREE.MathUtils.clamp
+const mix = THREE.MathUtils.lerp
+const shortestTurn = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
+const followPosition = new THREE.Spherical()
+const orbitHeight = 2.21
 let span, offset, needFrame = true
 function resize() {
   needFrame = true
@@ -69,8 +73,9 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.setSize(width, height, false)
   camera.aspect = width / height
-  span = Math.max(6.46, 5.27 / camera.aspect, 4.75 * height / Math.max(210, height - 155))
-  offset = camera.aspect < .8 ? .032 : .061
+  const stacked = width <= 650 && height > 570
+  span = Math.max(6.46, 5.27 / camera.aspect, 4.75 * height / Math.max(210, height - (stacked ? 248 : 155)))
+  offset = stacked ? Math.max(.055, 76 / height) : .061
   camera.updateProjectionMatrix()
 }
 resize()
@@ -127,11 +132,17 @@ function toggle(button, active, label) {
   button.title = label
   button.setAttribute('aria-label', label)
 }
+function showSpeed() {
+  const speed = Math.round(ride.speed)
+  if (speed > Number(slider.max)) slider.max = Math.ceil(speed / 20) * 20
+  if (slider.valueAsNumber !== speed) slider.value = speed
+  select('output').value = speed
+  slider.style.setProperty('--percent', `${100 * (speed - 1) / (slider.max - 1)}%`)
+}
 slider.oninput = () => {
   needFrame = true
-  ride.freeSpeed = slider.valueAsNumber
-  select('output').value = ride.freeSpeed
-  slider.style.setProperty('--percent', `${100 * (ride.freeSpeed - 1) / 39}%`)
+  ride.setFreeSpeed(slider.valueAsNumber)
+  showSpeed()
 }
 select('#play').onclick = event => {
   ride.paused = !ride.paused
@@ -149,15 +160,22 @@ select('#best').textContent = `${best} m`
 function enter(mode) {
   pointers.clear()
   tap = null
-  ride.reset(mode)
+  const launch = ride.mode === 'free' && mode === 'race'
+  const turn = shortestTurn(followPosition.theta - view.yaw)
+  ride.reset(mode, launch ? 1.05 + Math.abs(turn) * .3 : 0)
+  main.classList.toggle('launching', launch)
   main.dataset.mode = mode
   main.querySelector('header').inert = false
   overlay.hidden = true
   cue.hidden = true
-  Object.assign(view, initial)
-  Object.assign(target, initial)
+  if (mode === 'free') {
+    Object.assign(view, initial)
+    slider.max = 40
+    showSpeed()
+  }
+  Object.assign(target, view)
   toggle(select('#play'), false, '暂停骑行')
-  canvas.setAttribute('aria-label', mode === 'race' ? '点击画面或按空格跳跃，按 P 暂停' : '鹈鹕骑行，进入自由骑行可环视和缩放')
+  canvas.setAttribute('aria-label', mode === 'race' ? '点击画面或按空格跳跃，按 P 暂停' : '鹈鹕骑行，拖拽环视，滚轮缩放，点击跳跃')
   canvas.focus({preventScroll:true})
   needFrame = true
   lastTime = performance.now()
@@ -199,8 +217,7 @@ function resume() {
 }
 
 select('#start').onclick = () => enter('race')
-select('#free').onclick = () => enter('free')
-select('#home').onclick = select('#back').onclick = () => enter('home')
+select('#back').onclick = () => enter('free')
 select('#pause').onclick = pause
 select('#continue').onclick = resume
 document.addEventListener('keydown', event => {
@@ -212,14 +229,13 @@ document.addEventListener('keydown', event => {
   event.preventDefault()
   if (event.repeat) return
   if (!overlay.hidden) resume()
-  else if (ride.mode === 'home') enter('race')
   else ride.hop()
 })
 
 function updateHud() {
   select('#meters').textContent = Math.floor(ride.meters)
   select('#velocity').textContent = `${Math.round(ride.speed)} km/h`
-  const lead = (ride.upcoming.at - ride.meters) / (ride.speed / 3.6)
+  const lead = ride.upcoming.arrival - ride.elapsed
   const ready = ride.airTime >= duration && lead <= (ride.cleared ? .59 : .64) && lead > .32
   cue.className = ''
   cue.hidden = false
@@ -293,6 +309,27 @@ document.addEventListener('visibilitychange', () => {
   if (audio) document.hidden ? audio.suspend() : audio.resume()
 })
 
+function updateCamera(jump, speed) {
+  const blend = ride.mode === 'free' ? 0 : ride.blend
+  const portrait = clamp((1.3 - camera.aspect) / .9, 0, 1)
+  const bounce = jump.height * .18 - jump.land * .062
+  followPosition.setFromCartesianCoords(-10.4 - portrait * .7, 4.6 + portrait * .74 + bounce - orbitHeight, 6.17 - portrait * 3.38)
+  const yaw = view.yaw + shortestTurn(followPosition.theta - view.yaw) * blend
+  const polar = mix(Math.PI / 2 - view.pitch, followPosition.phi, blend)
+  const front = Math.sin(view.yaw) ** 2
+  const framing = span * (1 + front * (.068 + .24 * view.pitch)) / view.zoom
+  const freeFov = THREE.MathUtils.radToDeg(2 * Math.atan(framing / 28))
+  const raceFov = 45 + portrait * 9 + 9 * Math.tanh((speed - 18) / 50)
+  const pullBack = 1 - (1 - blend) ** 2
+  camera.fov = mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend)
+  camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
+  camera.position.setFromSphericalCoords(mix(14, followPosition.radius, blend), polar, yaw)
+  const center = orbitHeight + jump.height * .87 * (1 - blend)
+  camera.position.y += center
+  camera.lookAt(5.8 * blend ** 4, mix(center, 2.85 - portrait * .38 + bounce, blend), 0)
+  return yaw
+}
+
 function render(time) {
   const delta = clamp((time - lastTime) / 1000, 0, .08)
   lastTime = time
@@ -310,11 +347,14 @@ function render(time) {
     cue.hidden = true
     if (ride.mode === 'over') summary()
   }
-  const { jump, speed, phase, meters, mode } = ride
+  const { jump, speed, phase, mode } = ride
   const playing = !ride.paused && mode !== 'crash' && mode !== 'over'
-  const racing = mode !== 'home' && mode !== 'free'
-  const distance = meters * units
-  if (mode === 'race' && playing) updateHud()
+  const distance = ride.travel * units
+  if (mode === 'free' && slider.valueAsNumber !== Math.round(speed)) showSpeed()
+  if (mode === 'race' && playing && !ride.remaining) {
+    main.classList.remove('launching')
+    updateHud()
+  }
   const impact = Math.sin(Math.min(1, ride.crash / .54) * Math.PI) ** 2
   rider.position.y = jump.height + impact * .187
   rider.rotation.z = jump.angle - impact * .13
@@ -332,28 +372,13 @@ function render(time) {
   const turns = Math.trunc(view.yaw / tau)
   view.yaw -= turns * tau
   target.yaw -= turns * tau
-  if (racing) {
-    const portrait = clamp((1.3 - camera.aspect) / .9, 0, 1)
-    const bounce = jump.height * .18 - jump.land * .062
-    camera.position.set(-10.4 - portrait * .7, 4.6 + portrait * .74 + bounce, 6.17 - portrait * 3.38)
-    camera.fov = 45 + portrait * 9 + (speed - 18) * .18
-    camera.setViewOffset(innerWidth, innerHeight, 0, 0, innerWidth, innerHeight)
-    camera.lookAt(5.8, 2.85 - portrait * .38 + bounce, 0)
-  } else {
-    const front = Math.sin(view.yaw) ** 2
-    const framing = span * (1 + front * (.068 + .24 * view.pitch)) / view.zoom
-    const center = 2.21 + jump.height * .87
-    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(framing / 28))
-    camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight, innerWidth, innerHeight)
-    camera.position.setFromSphericalCoords(14, Math.PI / 2 - view.pitch, view.yaw)
-    camera.position.y += center
-    camera.lookAt(0, center, 0)
-  }
+  const yaw = updateCamera(jump, speed)
   if (audio) {
-    filter.frequency.setTargetAtTime(340 + speed * 18 + 75 * Math.sin(distance * .9), audio.currentTime, .08)
-    gain.gain.setTargetAtTime(audible && playing ? .035 + speed * .0024 : 0, audio.currentTime, .1)
+    const wind = Math.tanh(speed / 70)
+    filter.frequency.setTargetAtTime(340 + wind * 1260 + 75 * Math.sin(distance * .9), audio.currentTime, .08)
+    gain.gain.setTargetAtTime(audible && playing ? .035 + wind * .168 : 0, audio.currentTime, .1)
   }
-  coast(distance, speed, racing ? -.99 : view.yaw)
+  coast(distance, speed, yaw)
   city(distance)
   renderer.render(world, camera)
 }

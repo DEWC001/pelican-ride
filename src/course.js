@@ -101,12 +101,13 @@ export function createCourse(world) {
       })
     }
     roadside.forEach((stretch, index) => {
-      stretch.visible = ['race', 'crash', 'over'].includes(ride.mode)
-      stretch.position.x = THREE.MathUtils.euclideanModulo(21 * index - ride.meters * units + 24, 189) - 24
+      stretch.visible = ride.mode !== 'free'
+      stretch.scale.y = Math.max(.001, THREE.MathUtils.smoothstep(ride.blend, .76, 1))
+      stretch.position.x = THREE.MathUtils.euclideanModulo(21 * index - ride.travel * units + 24, 189) - 24
     })
     for (const models of pools.values()) for (const model of models) model.visible = false
     for (const obstacle of ride.queue) {
-      const gap = obstacle.at - ride.meters
+      const gap = obstacle.at - ride.meters + ride.remaining * 5
       if (gap < -5 || gap > 41) continue
       if (!pools.has(obstacle.kind)) pools.set(obstacle.kind, [])
       const models = pools.get(obstacle.kind)
@@ -119,7 +120,7 @@ export function createCourse(world) {
       model.position.x = gap * units
     }
     const next = ride.upcoming
-    marker.visible = ride.mode === 'race' && !!next && ride.airTime >= duration
+    marker.visible = ride.mode === 'race' && !ride.remaining && !!next && ride.airTime >= duration
     if (marker.visible) marker.position.x = (next.at - ride.meters - ride.speed / 3.6 * .45) * units
   }
 }
