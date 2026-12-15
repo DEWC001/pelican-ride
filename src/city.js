@@ -64,6 +64,15 @@ export function palm(add, left, depth, height) {
   add('ball', 0x88613c, [left, height - .13, depth], [.47, .4, .47])
 }
 
+function shopGlow(add, left, front, levels) {
+  for (let floor = 0; floor < levels; floor++) {
+    const top = 2.82 + floor * 1.49
+    for (const corner of [-1.57, 0, 1.57]) {
+      add('block', 0xffe0a0, [left + corner, top, front - .132], [.72, .86, .012])
+    }
+  }
+}
+
 function skyline(world) {
   const city = scenery()
   const colors = [0x82c7d7, 0x71bbd0, 0x9bd6df, 0x92cfcb]
@@ -125,13 +134,18 @@ export function createCity(world) {
   ground(world, 0xfadab9, 23.5, 13, -.004)
   ground(world, 0xffefce, 16.89, .47, .002)
   const streets = []
+  const windowMaterial = new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0, depthWrite: false })
   for (let block = 0; block < 10; block++) {
     const street = group(world)
     const { add, build } = scenery()
+    const lights = scenery(windowMaterial)
     for (let index = 0; index < 4; index++) {
       const type = (index + 3 * block) % 6
       const left = 5 * index - 7.5
-      shop(add, left, 21 + noise(index + block * 4), type, 1 + Math.round(noise(34 + index + block * 4)))
+      const front = 21 + noise(index + block * 4)
+      const levels = 1 + Math.round(noise(34 + index + block * 4))
+      shop(add, left, front, type, levels)
+      shopGlow(lights.add, left, front, levels)
     }
     for (const left of [-6.4, 5.4]) {
       palm(add, left, 16.64, 4.8 + noise(block * 6 + left) * 1.16)
@@ -142,11 +156,14 @@ export function createCity(world) {
     }
     add('block', cream, [0, .139, 15.46], [22, .31, .223])
     build(street)
+    lights.build(street)
     street.scale.y = .89
     streets.push(street)
   }
-  return distance => {
+  return (distance, lighting = { night: 0 }) => {
     spin(distance)
+    windowMaterial.visible = lighting.night > .02
+    windowMaterial.opacity = lighting.night * .86
     streets.forEach((street, index) => {
       street.position.x = THREE.MathUtils.euclideanModulo(index * 22 - distance + 110, 220) - 110
     })

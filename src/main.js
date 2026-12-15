@@ -5,24 +5,33 @@ import { createBike } from './bike.js'
 import { createPelican } from './pelican.js'
 import { createCoast } from './coast.js'
 import { createCity } from './city.js'
-import { Ride, units, duration } from './ride.js'
+import { createCoins } from './coins.js'
+import { Ride, units, duration, laneChangeTime, slidePose } from './ride.js'
 import { createCourse } from './course.js'
 import { createEffects } from './effects.js'
 import { createRoute } from './route.js'
+import { createProfileStore, ITEMS, ITEM_LIST, PROFILE_KEY } from './profile.js'
+import { createInput } from './input.js'
+import { sampleLighting } from './lighting.js'
+import { roadHeight } from './terrain.js'
 
 const select = selector => document.querySelector(selector)
+const main = select('main')
 const canvas = select('#ride')
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.VSMShadowMap
 const world = new THREE.Scene()
 const camera = new THREE.PerspectiveCamera(26, 1, .1, 300)
+const profile = createProfileStore()
 const rider = group(world)
-const bike = createBike(rider)
-const pedal = createPelican(rider, bike.pedals)
+const bike = createBike(rider, profile.data.equipped.bike)
+bike.root.rotation.order = 'YXZ'
+const pedal = createPelican(rider, bike.pedals, profile.data.equipped.kit)
 const coast = createCoast(world, rider)
 const city = createCity(world)
 const course = createCourse(world)
+const coins = createCoins(world)
 const effects = createEffects(world, rider)
 const route = createRoute(world)
 const ride = new Ride()
@@ -41,7 +50,15 @@ world.add(sun)
 const rim = new THREE.DirectionalLight(0xfff9eb, 1.87)
 rim.position.set(-4, 5, -4)
 world.add(rim)
-const daylight = sun.color.clone(), golden = new THREE.Color(0xffa351)
+const daySun = new THREE.Color(0xfff0d4)
+const sunsetSun = new THREE.Color(0xffa351)
+const moonSun = new THREE.Color(0xbcd0ff)
+const dayRim = new THREE.Color(0xfff9eb)
+const nightRim = new THREE.Color(0x9ab6ff)
+const daySky = new THREE.Color(0xe2f3ff)
+const nightSky = new THREE.Color(0x5f7fb5)
+const dayGround = new THREE.Color(0xe5e9fa)
+const nightGround = new THREE.Color(0x293652)
 
 const blot = document.createElement('canvas')
 blot.width = blot.height = 128
@@ -86,28 +103,382 @@ function resize() {
 resize()
 window.addEventListener('resize', resize)
 
+// ---------------------------------------------------------------------------
+// DOM references and persistent profile UI
+// ---------------------------------------------------------------------------
+const header = select('header')
+const footer = select('footer')
+const summaryOverlay = select('#summaryOverlay')
+const summaryPanel = select('.summary')
+const garageOverlay = select('#garageOverlay')
+const boardOverlay = select('#boardOverlay')
+const storageWarning = select('#storageWarning')
+const milestone = select('#milestone')
+const cue = select('#cue')
+const laneGuide = select('#laneGuide')
+const pickup = select('#pickup')
+const bestEl = select('#best')
+const runCoinsEl = select('#runCoins')
+const walletGarage = select('#walletGarage')
+const walletEl = select('#wallet')
+const scoreCoinsEl = select('#scoreCoins')
+const resultEl = select('#result')
+const scoreEl = select('#score')
+const passedEl = select('#passed')
+const perfectEl = select('#perfect')
+const topSpeedEl = select('#topSpeed')
+const rankLine = select('#rankLine')
+const pauseWarning = select('#pauseWarning')
+const settleWarning = select('#settleWarning')
+const continueButton = select('#continue')
+const retryButton = select('#retrySettle')
+const viewBoardButton = select('#viewBoard')
+const backButton = select('#back')
+const garageButton = select('#garage')
+const garageMessage = select('#garageMessage')
+const bikeItems = select('#bikeItems')
+const kitItems = select('#kitItems')
+const detailName = select('#detailName')
+const detailNote = select('#detailNote')
+const detailStatus = select('#detailStatus')
+const detailAction = select('#detailAction')
+const trialBar = select('#trialBar')
+const trialNote = select('#trialNote')
+const lightAuto = select('#lightAuto')
+const lightDay = select('#lightDay')
+const boardList = select('#boardList')
+const boardNoticeEl = select('#boardNotice')
+const boardLegacy = select('#boardLegacy')
+const boardEmpty = select('#boardEmpty')
+const metersEl = select('#meters')
+const velocityEl = select('#velocity')
+const districtEl = select('#district')
+const progressEl = select('#progress')
+const slider = select('#speed')
+summaryPanel.tabIndex = -1
+
+const coarsePointer = matchMedia('(pointer: coarse)').matches
+const PREVIEW = {
+  'bike.mint': 'linear-gradient(135deg,#43dcb3,#168f80)',
+  'bike.coral': 'linear-gradient(135deg,#ff7667,#c2444c)',
+  'bike.navy': 'linear-gradient(135deg,#315c9f,#18346a)',
+  'kit.classic': 'linear-gradient(135deg,#f52a27,#dc2025 60%,#fffcf0)',
+  'kit.salt': 'linear-gradient(135deg,#2b86c4,#17629b 60%,#ffffff)',
+  'kit.sunset': 'linear-gradient(135deg,#ff873c,#e85043 60%,#ffd15c)'
+}
+const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hour12: false
+})
+function formatDate(iso) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '日期未知' : dateFormatter.format(date)
+}
+
+let best = profile.data.bestMeters
+let trial = null
+let selectedItem = profile.data.equipped.bike
+let garageOpen = false
+let boardOpen = false
+let boardNotice = ''
+let actionBusy = false
+let milestoneUntil = 0
+let lastHundred = 0
+let recordShown = false
+let lastCoins = 0
+let pickupUntil = 0
+let lastGuideKey = ''
+let pendingRun = null
+let settledRunId = null
+let settlingRunId = null
+let lastSettlement = null
+let settleController = null
+let settleTimer = 0
+
+const cards = new Map()
+function buildGarageCards() {
+  for (const item of ITEM_LIST) {
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = 'itemCard'
+    card.dataset.item = item.id
+    const swatch = document.createElement('span')
+    swatch.className = 'swatch'
+    swatch.style.background = PREVIEW[item.id] || '#ddd'
+    const name = document.createElement('span')
+    name.className = 'itemName'
+    name.textContent = item.name
+    const price = document.createElement('span')
+    price.className = 'itemPrice'
+    card.append(swatch, name, price)
+    card.addEventListener('click', () => selectGarageItem(item.id))
+    cards.set(item.id, card)
+    ;(item.category === 'bike' ? bikeItems : kitItems).append(card)
+  }
+}
+
+function applyAppearance() {
+  const look = trial || profile.data.equipped
+  bike.setAppearance(look.bike)
+  pedal.setAppearance(look.kit)
+  needFrame = true
+}
+
+function syncStorageWarning() {
+  const warning = profile.warning
+  storageWarning.hidden = !warning
+  if (warning) {
+    storageWarning.textContent = profile.corrupt
+      ? `${warning} · 存档无法读取，原始数据已保留`
+      : warning
+  }
+}
+
+function syncInert() {
+  const blocking = !summaryOverlay.hidden || garageOpen || boardOpen
+  header.inert = blocking
+  footer.inert = blocking
+}
+
+function syncProfileUI() {
+  const data = profile.data
+  best = data.bestMeters
+  bestEl.textContent = `${Math.floor(best)} m`
+  walletGarage.textContent = data.wallet
+  if (!summaryOverlay.hidden && ride.paused) walletEl.textContent = data.wallet
+  applyAppearance()
+  updateGarageUI()
+  updateBoardUI()
+  syncStorageWarning()
+}
+
+function updateBoardUI() {
+  const data = profile.data
+  const scores = data.scores.slice(0, 10)
+  boardList.replaceChildren()
+  for (let index = 0; index < scores.length; index++) {
+    const score = scores[index]
+    const item = document.createElement('li')
+    const rank = document.createElement('span')
+    rank.className = 'boardRank'
+    rank.textContent = String(index + 1)
+    const info = document.createElement('div')
+    info.className = 'boardInfo'
+    const distance = document.createElement('strong')
+    distance.textContent = `${score.meters} m`
+    const meta = document.createElement('span')
+    meta.className = 'boardMeta'
+    meta.textContent = `${formatDate(score.endedAt)} · 完美 ${score.perfect} 次 · 金币 ${score.coins}`
+    info.append(distance, meta)
+    item.append(rank, info)
+    boardList.append(item)
+  }
+  const hasLegacy = data.bestMeters > 0 && (scores.length === 0 || data.bestMeters > scores[0].meters)
+  boardLegacy.hidden = !hasLegacy
+  if (hasLegacy) boardLegacy.textContent = `历史最远：${data.bestMeters} m（旧纪录，无单局明细）`
+  boardEmpty.hidden = scores.length > 0 || data.bestMeters > 0
+  boardNoticeEl.hidden = !boardNotice
+  if (boardNotice) boardNoticeEl.textContent = boardNotice
+}
+
+function updateGarageUI() {
+  const data = profile.data
+  const look = trial || data.equipped
+  walletGarage.textContent = data.wallet
+  for (const [id, card] of cards) {
+    const item = ITEMS[id]
+    const owned = data.owned.includes(id)
+    const equipped = data.equipped[item.category] === id
+    const worn = look[item.category] === id
+    const price = card.querySelector('.itemPrice')
+    price.textContent = !owned ? `${item.price} 金币` : equipped ? '已装备' : worn ? '试穿中' : '已拥有'
+    card.classList.toggle('selected', id === selectedItem)
+    card.classList.toggle('wearing', worn)
+    card.setAttribute('aria-pressed', id === selectedItem ? 'true' : 'false')
+    card.setAttribute('aria-label', `${item.name}，${!owned ? `${item.price} 金币` : equipped ? '已装备' : worn ? '试穿中' : '已拥有'}`)
+  }
+  const item = ITEMS[selectedItem]
+  if (item) {
+    const owned = data.owned.includes(selectedItem)
+    const equipped = data.equipped[item.category] === selectedItem
+    const worn = look[item.category] === selectedItem
+    const missing = Math.max(0, item.price - data.wallet)
+    detailName.textContent = item.name
+    detailNote.textContent = item.note
+    if (!owned) {
+      detailStatus.textContent = missing > 0
+        ? `售价 ${item.price} 金币 · 余额 ${data.wallet} · 还差 ${missing} 金币`
+        : `售价 ${item.price} 金币 · 余额 ${data.wallet} · 可以购买`
+      detailAction.textContent = missing > 0 ? `还差 ${missing} 金币` : `购买并装备 · ${item.price} 金币`
+      detailAction.disabled = missing > 0 || actionBusy
+      detailAction.dataset.mode = 'buy'
+    } else {
+      detailStatus.textContent = equipped ? '当前已装备' : worn ? '试穿中，确认后装备' : '已拥有，可随时装备'
+      detailAction.textContent = equipped ? '已装备' : '装备'
+      detailAction.disabled = equipped || actionBusy
+      detailAction.dataset.mode = 'equip'
+    }
+  }
+  if (trial && (trial.bike !== data.equipped.bike || trial.kit !== data.equipped.kit)) {
+    trialBar.hidden = false
+    trialNote.textContent = `试穿：${ITEMS[trial.bike].name} / ${ITEMS[trial.kit].name}`
+  } else {
+    trialBar.hidden = true
+  }
+  const lighting = data.lighting
+  lightAuto.classList.toggle('active', lighting === 'auto')
+  lightDay.classList.toggle('active', lighting === 'day')
+  lightAuto.setAttribute('aria-pressed', lighting === 'auto' ? 'true' : 'false')
+  lightDay.setAttribute('aria-pressed', lighting === 'day' ? 'true' : 'false')
+}
+
+function showGarageMessage(text) {
+  garageMessage.textContent = text
+  garageMessage.hidden = false
+}
+
+function selectGarageItem(id) {
+  const item = ITEMS[id]
+  if (!item || actionBusy) return
+  selectedItem = id
+  if (!trial) trial = { ...profile.data.equipped }
+  trial[item.category] = id
+  garageMessage.hidden = true
+  applyAppearance()
+  updateGarageUI()
+}
+
+function openGarage() {
+  if (ride.mode !== 'free' || garageOpen || boardOpen) return
+  garageOpen = true
+  trial = null
+  selectedItem = profile.data.equipped.bike
+  garageMessage.hidden = true
+  applyAppearance()
+  updateGarageUI()
+  garageOverlay.hidden = false
+  syncInert()
+  select('#garageDone').focus({ preventScroll: true })
+}
+
+function closeGarage() {
+  if (!garageOpen) return
+  garageOpen = false
+  trial = null
+  garageOverlay.hidden = true
+  garageMessage.hidden = true
+  applyAppearance()
+  syncInert()
+  if (summaryOverlay.hidden) canvas.focus({ preventScroll: true })
+}
+
+function openBoard(notice = '') {
+  if (boardOpen) return
+  boardOpen = true
+  boardNotice = notice
+  updateBoardUI()
+  boardOverlay.hidden = false
+  syncInert()
+  select('#boardDone').focus({ preventScroll: true })
+}
+
+function closeBoard() {
+  if (!boardOpen) return
+  boardOpen = false
+  boardOverlay.hidden = true
+  boardNotice = ''
+  updateBoardUI()
+  syncInert()
+  if (!summaryOverlay.hidden) {
+    if (!continueButton.disabled) continueButton.focus({ preventScroll: true })
+    else if (!retryButton.hidden) retryButton.focus({ preventScroll: true })
+    else summaryPanel.focus({ preventScroll: true })
+  } else if (!garageOpen) canvas.focus({ preventScroll: true })
+}
+
+async function guarded(task, ms = 2500) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  try {
+    return await task(controller.signal)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function handleDetailAction() {
+  if (actionBusy) return
+  const item = ITEMS[selectedItem]
+  if (!item) return
+  const owned = profile.data.owned.includes(item.id)
+  garageMessage.hidden = true
+  actionBusy = true
+  updateGarageUI()
+  try {
+    const result = await guarded(signal => owned
+      ? profile.equip(item.id, { signal })
+      : profile.purchase(item.id, { signal }))
+    if (!result?.ok) {
+      if (result?.reason === 'insufficient') showGarageMessage(`余额不足，还差 ${result.missing} 金币`)
+      else if (result?.reason === 'owned') showGarageMessage('已经拥有该物品')
+      else if (result?.reason === 'locked') showGarageMessage('尚未拥有该物品')
+      else if (result?.reason === 'unknown') showGarageMessage('物品不存在')
+      else showGarageMessage('操作没有完成，请稍后重试')
+    } else {
+      trial = null
+      selectedItem = item.id
+      applyAppearance()
+    }
+  } catch (error) {
+    showGarageMessage(error?.name === 'AbortError'
+      ? '其他页面正在写入，请稍后重试'
+      : '操作没有完成，请稍后重试')
+  } finally {
+    actionBusy = false
+    if (garageOpen) updateGarageUI()
+  }
+}
+
+async function changeLighting(mode) {
+  if (actionBusy) return
+  garageMessage.hidden = true
+  actionBusy = true
+  updateGarageUI()
+  try {
+    const result = await guarded(signal => profile.setLighting(mode, { signal }))
+    if (!result?.ok) showGarageMessage('光照模式保存失败，请稍后重试')
+  } catch (error) {
+    showGarageMessage(error?.name === 'AbortError'
+      ? '其他页面正在写入，请稍后重试'
+      : '光照模式保存失败，请稍后重试')
+  } finally {
+    actionBusy = false
+    if (garageOpen) updateGarageUI()
+    needFrame = true
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Free-ride orbit camera (mouse/touch), challenge gestures are handled below
+// ---------------------------------------------------------------------------
 const pointers = new Map()
-let tap
+let orbitTap
 function separation() {
   const [first, second] = pointers.values()
   return Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
 }
 function zoomBy(factor) { target.zoom = clamp(target.zoom * factor, .61, 2.4) }
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0) return
-  if (ride.mode === 'race') {
-    if (event.isPrimary) ride.hop()
-    return
-  }
-  if (ride.mode !== 'free') return
-  tap = pointers.size === 0 ? event : null
-  canvas.setPointerCapture(event.pointerId)
+  if (ride.mode !== 'free' || garageOpen || boardOpen || !summaryOverlay.hidden) return
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  orbitTap = pointers.size === 0 ? event : null
+  try { canvas.setPointerCapture(event.pointerId) } catch {}
   pointers.set(event.pointerId, event)
 })
 canvas.addEventListener('pointermove', event => {
   const previous = pointers.get(event.pointerId)
-  if (!previous) return
-  if (tap && Math.hypot(tap.clientX - event.clientX, tap.clientY - event.clientY) > 5) tap = null
+  if (!previous || ride.mode !== 'free') return
+  if (orbitTap && Math.hypot(orbitTap.clientX - event.clientX, orbitTap.clientY - event.clientY) > 5) orbitTap = null
   const distance = pointers.size === 2 ? separation() : 0
   pointers.set(event.pointerId, event)
   if (distance) zoomBy(separation() / distance)
@@ -117,12 +488,14 @@ canvas.addEventListener('pointermove', event => {
   }
 })
 canvas.addEventListener('pointerup', event => {
-  if (tap?.pointerId === event.pointerId && pointers.has(event.pointerId)) ride.hop()
+  if (ride.mode === 'free' && orbitTap?.pointerId === event.pointerId && pointers.has(event.pointerId) && !garageOpen && !boardOpen) ride.hop()
+  pointers.delete(event.pointerId)
 })
+canvas.addEventListener('pointercancel', event => pointers.delete(event.pointerId))
 canvas.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId))
 canvas.addEventListener('wheel', event => {
   event.preventDefault()
-  if (ride.mode !== 'free') return
+  if (ride.mode !== 'free' || garageOpen || boardOpen) return
   zoomBy(Math.exp(-event.deltaY * (event.deltaMode === 1 ? .036 : .00125)))
 }, { passive: false })
 select('#reset').onclick = () => {
@@ -131,7 +504,6 @@ select('#reset').onclick = () => {
 }
 
 let lastTime = performance.now()
-const slider = select('#speed')
 function toggle(button, active, label) {
   button.classList.toggle('active', active)
   button.title = label
@@ -154,33 +526,48 @@ select('#play').onclick = event => {
   needFrame = true
   toggle(event.currentTarget, ride.paused, ride.paused ? '继续骑行' : '暂停骑行')
 }
-const main = select('main')
-const overlay = select('.overlay')
-const cue = select('#cue')
-const milestone = select('#milestone')
-let milestoneUntil = 0
-let lastHundred = 0
-let recordShown = false
-const recordKey = 'pelican-ride.best.v2'
-let best = 0
-try { best = Number(localStorage.getItem(recordKey)) || 0 } catch {}
-select('#best').textContent = `${best} m`
 
 function enter(mode) {
+  cancelSettlement()
   pointers.clear()
-  tap = null
+  orbitTap = null
+  input.clear()
   const launch = ride.mode === 'free' && mode === 'race'
   const turn = shortestTurn(followPosition.theta - view.yaw)
   ride.reset(mode, launch ? 1.05 + Math.abs(turn) * .3 : 0)
-  main.classList.toggle('launching', launch)
-  main.dataset.mode = mode
-  main.querySelector('header').inert = false
-  overlay.hidden = true
-  cue.hidden = true
-  milestone.hidden = true
+  pendingRun = null
+  settledRunId = null
+  settlingRunId = null
+  lastSettlement = null
+  lastCoins = 0
+  pickupUntil = 0
   milestoneUntil = 0
   lastHundred = 0
   recordShown = false
+  lastGuideKey = ''
+  actionBusy = false
+  trial = null
+  garageOpen = false
+  boardOpen = false
+  garageOverlay.hidden = true
+  boardOverlay.hidden = true
+  summaryOverlay.hidden = true
+  summaryOverlay.classList.remove('record')
+  garageMessage.hidden = true
+  boardNotice = ''
+  applyAppearance()
+  main.classList.toggle('launching', launch)
+  main.dataset.mode = mode
+  cue.hidden = true
+  cue.className = ''
+  milestone.hidden = true
+  laneGuide.hidden = true
+  pickup.hidden = true
+  metersEl.textContent = '0'
+  velocityEl.textContent = '18 km/h'
+  districtEl.textContent = '阳光海岸'
+  progressEl.style.setProperty('--part', '0')
+  runCoinsEl.textContent = '0'
   if (mode === 'free') {
     Object.assign(view, initial)
     slider.max = 40
@@ -188,69 +575,349 @@ function enter(mode) {
   }
   Object.assign(target, view)
   toggle(select('#play'), false, '暂停骑行')
-  canvas.setAttribute('aria-label', mode === 'race' ? '点击画面或按空格跳跃，按 P 暂停' : '鹈鹕骑行，拖拽环视，滚轮缩放，点击跳跃')
-  canvas.focus({preventScroll:true})
+  syncInert()
+  const label = mode === 'race'
+    ? (coarsePointer ? '上滑跳跃，下滑下铲，左右滑动换道，按 P 暂停' : '点击或按空格跳跃，S 下铲，A/D 或方向键换道，按 P 暂停')
+    : '鹈鹕骑行，拖拽环视，滚轮缩放，点击跳跃'
+  canvas.setAttribute('aria-label', label)
+  canvas.focus({ preventScroll: true })
   needFrame = true
   lastTime = performance.now()
 }
 
-function summary() {
-  const meters = Math.floor(ride.meters)
-  const record = !ride.paused && meters > best
-  if (record) {
-    best = meters
-    select('#best').textContent = `${best} m`
-    try { localStorage.setItem(recordKey, String(best)) } catch {}
+function cancelSettlement() {
+  if (settleController) settleController.abort()
+  clearTimeout(settleTimer)
+  settleController = null
+  settleTimer = 0
+  settlingRunId = null
+}
+
+function updateSummaryButtons() {
+  if (ride.mode === 'over' && pendingRun) {
+    const settled = settledRunId === pendingRun.runId
+    const busy = settlingRunId === pendingRun.runId
+    continueButton.disabled = !settled
+    retryButton.disabled = busy
+    backButton.textContent = settled ? '返回首页' : '放弃并返回首页'
+    backButton.disabled = false
+  } else if (ride.paused) {
+    continueButton.disabled = false
   }
+}
+
+function showPauseSummary() {
+  const meters = Math.floor(ride.meters)
   cue.hidden = true
-  main.querySelector('header').inert = true
-  overlay.hidden = false
-  overlay.classList.toggle('record', record)
-  select('#result').textContent = ride.paused ? '挑战暂停' : record ? '刷新最远纪录！' : '本次骑行结束'
-  select('#score').textContent = meters
-  select('#passed').textContent = `成功越障 ${ride.cleared} 次`
-  select('#perfect').textContent = `完美 ${ride.perfect} 次`
-  select('#topSpeed').textContent = `最高 ${Math.round(ride.speed)} km/h`
-  select('#continue').textContent = ride.paused ? '继续挑战' : '再骑一次'
-  select('#continue').focus({preventScroll:true})
+  laneGuide.hidden = true
+  pickup.hidden = true
+  summaryOverlay.hidden = false
+  summaryOverlay.classList.remove('record')
+  syncInert()
+  resultEl.textContent = '挑战暂停'
+  scoreEl.textContent = meters
+  passedEl.textContent = `成功越障 ${ride.cleared} 次`
+  perfectEl.textContent = `完美 ${ride.perfect} 次`
+  topSpeedEl.textContent = `最高 ${Math.round(ride.speed)} km/h`
+  scoreCoinsEl.textContent = ride.coins
+  walletEl.textContent = profile.data.wallet
+  rankLine.textContent = '暂停不会结算金币与名次'
+  pauseWarning.hidden = false
+  pauseWarning.textContent = ride.coins > 0
+    ? `本局暂存 ${ride.coins} 金币；返回首页将放弃未结算收益`
+    : '返回首页将放弃本局成绩'
+  settleWarning.hidden = true
+  retryButton.hidden = true
+  continueButton.textContent = '继续挑战'
+  continueButton.disabled = false
+  backButton.textContent = '返回首页'
+  backButton.disabled = false
+  needFrame = true
+  continueButton.focus({ preventScroll: true })
+}
+
+function showResultSummary(run) {
+  cue.hidden = true
+  laneGuide.hidden = true
+  pickup.hidden = true
+  summaryOverlay.hidden = false
+  summaryOverlay.classList.remove('record')
+  syncInert()
+  resultEl.textContent = '本次骑行结束'
+  scoreEl.textContent = run.meters
+  passedEl.textContent = `成功越障 ${ride.cleared} 次`
+  perfectEl.textContent = `完美 ${run.perfect} 次`
+  topSpeedEl.textContent = `最高 ${Math.round(ride.speed)} km/h`
+  scoreCoinsEl.textContent = run.coins
+  walletEl.textContent = profile.data.wallet
+  rankLine.textContent = '正在结算…'
+  pauseWarning.hidden = true
+  settleWarning.hidden = true
+  retryButton.hidden = true
+  continueButton.textContent = '再骑一次'
+  backButton.disabled = false
+  updateSummaryButtons()
+  summaryPanel.focus({ preventScroll: true })
+}
+
+function showSettleError() {
+  rankLine.textContent = '结算暂缓，本局金币与成绩仍保留'
+  settleWarning.hidden = false
+  settleWarning.textContent = '无法写入存档，请重试结算；本局数据不会丢失'
+  retryButton.hidden = false
+  updateSummaryButtons()
+  if (!boardOpen && !summaryOverlay.hidden) retryButton.focus({ preventScroll: true })
+}
+
+function renderSettlement(run, result) {
+  if (!result?.ok) return showSettleError()
+  const next = result.profile
+  walletEl.textContent = next.wallet
+  scoreCoinsEl.textContent = run.coins
+  pauseWarning.hidden = true
+  settleWarning.hidden = true
+  retryButton.hidden = true
+  if (result.record) {
+    summaryOverlay.classList.add('record')
+    resultEl.textContent = '刷新最远纪录！'
+  } else {
+    summaryOverlay.classList.remove('record')
+    resultEl.textContent = '本次骑行结束'
+  }
+  const rank = result.rank
+  const tenth = next.scores[9] || null
+  const gap = result.gapToTenth || (rank && rank > 10 && tenth
+    ? {
+        meters: Math.max(0, tenth.meters - run.meters),
+        perfect: Math.max(0, tenth.perfect - run.perfect)
+      }
+    : null)
+  if (rank) {
+    if (rank <= 10) rankLine.textContent = `本机第 ${rank} 名`
+    else if (gap) {
+      rankLine.textContent = `未进入前十，距第 10 名还差 ${gap.meters} 米${gap.perfect > 0 ? `、${gap.perfect} 次完美` : ''}`
+    } else rankLine.textContent = '本次成绩未进入前十'
+  } else rankLine.textContent = '成绩已记录'
+  if (!result.persisted) {
+    settleWarning.hidden = false
+    settleWarning.textContent = '本次进度仅在当前页面有效'
+  }
+  updateSummaryButtons()
+  if (!summaryOverlay.hidden && !boardOpen && !garageOpen) continueButton.focus({ preventScroll: true })
+}
+
+function beginSettlement() {
+  const run = pendingRun
+  if (!run || settledRunId === run.runId || settlingRunId === run.runId || settleController) return
+  settlingRunId = run.runId
+  retryButton.hidden = true
+  settleWarning.hidden = true
+  rankLine.textContent = '正在结算…'
+  updateSummaryButtons()
+  const controller = new AbortController()
+  settleController = controller
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => controller.abort(), 2500)
+  Promise.resolve()
+    .then(() => profile.settleRun(run, { signal: controller.signal }))
+    .then(result => {
+      if (settleController !== controller) return
+      settleController = null
+      clearTimeout(settleTimer)
+      settleTimer = 0
+      settlingRunId = null
+      if (!result?.ok) {
+        if (pendingRun?.runId === run.runId) showSettleError()
+        return
+      }
+      settledRunId = run.runId
+      lastSettlement = result
+      if (pendingRun?.runId === run.runId) renderSettlement(run, result)
+    })
+    .catch(() => {
+      if (settleController !== controller) return
+      settleController = null
+      clearTimeout(settleTimer)
+      settleTimer = 0
+      settlingRunId = null
+      if (pendingRun?.runId === run.runId) showSettleError()
+    })
+    .finally(() => {
+      if (pendingRun?.runId === run.runId) updateSummaryButtons()
+    })
+}
+
+function retrySettlement() {
+  if (!pendingRun || ride.mode !== 'over') return
+  if (settledRunId === pendingRun.runId || settlingRunId === pendingRun.runId) return
+  beginSettlement()
+}
+
+function finishRun() {
+  const run = {
+    runId: ride.runId || ride.createRunId(),
+    meters: Math.floor(ride.meters),
+    perfect: ride.perfect,
+    coins: ride.coins,
+    endedAt: new Date().toISOString()
+  }
+  pendingRun = run
+  settledRunId = null
+  lastSettlement = null
+  showResultSummary(run)
+  beginSettlement()
 }
 
 function pause() {
   if (ride.mode !== 'race' || ride.paused) return
   ride.paused = true
+  input.clear()
   needFrame = true
-  summary()
+  lastTime = performance.now()
+  showPauseSummary()
 }
 
 function resume() {
-  if (ride.mode === 'over') return enter('race')
+  if (ride.mode !== 'race' || !ride.paused) return
   ride.paused = false
-  main.querySelector('header').inert = false
-  overlay.hidden = true
+  summaryOverlay.hidden = true
+  syncInert()
   lastTime = performance.now()
-  canvas.focus({preventScroll:true})
+  needFrame = true
+  canvas.focus({ preventScroll: true })
 }
 
-select('#start').onclick = () => enter('race')
-select('#back').onclick = () => enter('free')
-select('#pause').onclick = pause
-select('#continue').onclick = resume
-document.addEventListener('keydown', event => {
-  if (event.code === 'KeyP' && ride.mode === 'race' && !event.repeat) {
-    ride.paused ? resume() : pause()
+function settlementNotice() {
+  if (!pendingRun) return ''
+  if (ride.paused) return '本局尚未结算，暂停不会加入榜单'
+  if (settledRunId !== pendingRun.runId || !lastSettlement) return '本局成绩仍在结算中'
+  const rank = lastSettlement.rank
+  if (rank && rank > 10) {
+    const tenth = lastSettlement.profile.scores[9]
+    if (tenth) {
+      const perfect = Math.max(0, tenth.perfect - pendingRun.perfect)
+      return `本次成绩未进入前十，距第 10 名还差 ${Math.max(0, tenth.meters - pendingRun.meters)} 米${perfect > 0 ? `、${perfect} 次完美` : ''}`
+    }
+    return '本次成绩未进入前十'
   }
-  if (event.code !== 'Space' || event.altKey || event.metaKey || event.ctrlKey) return
-  if (event.target.matches('button:focus-visible, input') && !event.repeat && !(ride.mode === 'race' && !ride.paused)) return
-  event.preventDefault()
-  if (event.repeat) return
-  if (!overlay.hidden) resume()
-  else ride.hop()
+  return ''
+}
+
+select('#start').onclick = () => {
+  if (garageOpen || boardOpen || !summaryOverlay.hidden) return
+  enter('race')
+}
+select('#back').onclick = () => {
+  enter('free')
+}
+select('#pause').onclick = pause
+select('#continue').onclick = () => {
+  if (ride.paused) resume()
+  else if (ride.mode === 'over' && !continueButton.disabled) enter('race')
+}
+select('#retrySettle').onclick = retrySettlement
+select('#viewBoard').onclick = () => {
+  if (summaryOverlay.hidden) return
+  openBoard(settlementNotice())
+}
+bestSaveButton()
+function bestSaveButton() {
+  select('#bestButton').onclick = () => {
+    if (ride.mode !== 'free' || garageOpen || boardOpen) return
+    openBoard('')
+  }
+}
+garageButton.onclick = openGarage
+select('#garageClose').onclick = closeGarage
+select('#garageDone').onclick = closeGarage
+select('#boardClose').onclick = closeBoard
+select('#boardDone').onclick = closeBoard
+detailAction.onclick = handleDetailAction
+select('#cancelTrial').onclick = () => {
+  trial = null
+  garageMessage.hidden = true
+  applyAppearance()
+  updateGarageUI()
+}
+lightAuto.onclick = () => changeLighting('auto')
+lightDay.onclick = () => changeLighting('day')
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return
+  if (garageOpen) return closeGarage()
+  if (boardOpen) return closeBoard()
+  if (!summaryOverlay.hidden) {
+    if (ride.paused) resume()
+    return
+  }
+  if (document.body.classList.contains('immersive')) immersive(false)
 })
+
+const input = createInput({
+  canvas,
+  onJump: () => {
+    if (ride.mode === 'race' && !ride.paused && !garageOpen && !boardOpen && summaryOverlay.hidden) ride.hop()
+  },
+  onLane: direction => {
+    if (ride.mode === 'race' && !ride.paused && !garageOpen && !boardOpen && summaryOverlay.hidden) ride.changeLane(direction)
+  },
+  onSlide: () => {
+    if (ride.mode === 'race' && !ride.paused && !garageOpen && !boardOpen && summaryOverlay.hidden) ride.slide()
+  },
+  onPause: () => {
+    if (ride.mode !== 'race' || garageOpen || boardOpen) return
+    if (!summaryOverlay.hidden) {
+      if (ride.paused) resume()
+      return
+    }
+    if (ride.paused) resume()
+    else pause()
+  },
+  onSpace: () => {
+    if (!summaryOverlay.hidden) {
+      if (ride.paused) resume()
+      else if (ride.mode === 'over' && !continueButton.disabled) enter('race')
+      else if (ride.mode === 'over' && !retryButton.hidden && !settlingRunId) retrySettlement()
+      return
+    }
+    if (garageOpen || boardOpen) return
+    if (ride.mode === 'race' || ride.mode === 'free') ride.hop()
+  },
+  mode: () => ride.mode,
+  racing: ride
+})
+
+function updateLaneGuide() {
+  if (ride.mode !== 'race' || ride.remaining || ride.paused) {
+    laneGuide.hidden = true
+    lastGuideKey = ''
+    return
+  }
+  const next = ride.queue.find(group => !group.cleared)
+  if (!next) {
+    laneGuide.hidden = true
+    lastGuideKey = ''
+    return
+  }
+  const key = `${next.id}:${ride.targetLane}:${next.coins.filter(c => !c.collected).map(c => c.lane).join('')}`
+  if (key === lastGuideKey) {
+    laneGuide.hidden = false
+    return
+  }
+  lastGuideKey = key
+  const lanesHtml = [-1, 0, 1].map(lane => {
+    const block = next.blocks.find(item => item.lane === lane)
+    const coin = next.coins.some(item => !item.collected && item.lane === lane)
+    return `<div class="guideLane">${block ? `<b class="gBlock${block.overhead ? ' overhead' : ''}"></b>` : ''}${coin ? '<span class="gCoin"></span>' : ''}</div>`
+  }).join('')
+  laneGuide.innerHTML = `${lanesHtml}<i class="guidePlayer" data-lane="${ride.targetLane}">▲</i>`
+  laneGuide.hidden = false
+}
 
 function updateHud() {
   const meters = Math.floor(ride.meters)
-  select('#meters').textContent = meters
-  select('#velocity').textContent = `${Math.round(ride.speed)} km/h`
+  metersEl.textContent = meters
+  velocityEl.textContent = `${Math.round(ride.speed)} km/h`
   const hundred = Math.floor(meters / 100)
   const record = !recordShown && best > 0 && meters > best
   if (hundred !== lastHundred || record) {
@@ -259,26 +926,51 @@ function updateHud() {
     milestoneUntil = ride.elapsed + 1.28
     milestone.classList.toggle('record', record)
     milestone.textContent = record ? '刷新最远纪录！' : `${hundred * 100} m  达成！`
-    select('.distance').animate([{transform:'scale(1)'}, {transform:'scale(1.19)'}, {transform:'scale(1)'}], 370)
+    select('.distance').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.19)' }, { transform: 'scale(1)' }], 370)
     chime(784, 1175, .22)
   }
   milestone.hidden = ride.elapsed >= milestoneUntil
-  const lead = ride.upcoming.arrival - ride.elapsed
-  const ready = ride.airTime >= duration && lead <= (ride.cleared ? .59 : .64) && lead > .32
+  updateLaneGuide()
+  const blocker = ride.blocker
+  const overhead = !!blocker?.block.overhead
+  const lead = blocker ? blocker.group.arrival - ride.elapsed : Infinity
+  const ready = !!blocker && !ride.remaining && (overhead ? !ride.sliding : ride.airTime >= duration) && lead <= (ride.cleared ? .59 : .64) && lead > .32
   cue.className = ''
   cue.hidden = false
   if (ready) {
     cue.className = 'now'
-    cue.textContent = '↑  现在跳！'
+    cue.textContent = overhead ? '↓  现在下铲！' : '↑  现在跳！'
   } else if (ride.flash > 0) {
     const chain = ride.cleared % 5 === 0
     cue.className = chain ? 'chain' : ride.lastPerfect ? 'perfect' : 'clear'
-    const praise = ride.lastPerfect ? 'Perfect!' : chain ? 'Nice!' : '越障成功'
-    cue.textContent = `${praise}  ${chain ? '连过 ' : '× '}${ride.cleared}`
-  } else if (!ride.cleared && ride.airTime >= duration && lead > .64) {
-    cue.textContent = lead > 1.6 ? '点击画面或按空格跳跃' : '前方木板，准备起跳'
-  } else cue.hidden = true
+    if (ride.lastClear === 'slide') {
+      cue.textContent = `${chain ? 'Nice!' : '下铲成功'}  ${chain ? '连过 ' : '× '}${ride.cleared}`
+    } else {
+      const praise = ride.lastPerfect ? 'Perfect!' : chain ? 'Nice!' : '越障成功'
+      cue.textContent = `${praise}  ${chain ? '连过 ' : '× '}${ride.cleared}`
+    }
+  } else if (ride.bypass > 0) {
+    cue.className = 'clear'
+    cue.textContent = '绕行成功'
+  } else if (ride.elapsed < 2.8) {
+    cue.textContent = coarsePointer ? '上滑跳跃 · 下滑下铲 · 左右换道' : '点击跳跃 · S 下铲 · A/D 换道'
+  } else if (blocker && lead > .64 && lead <= 1.6) {
+    cue.textContent = overhead ? '前方低杆，准备下铲' : '前方障碍，准备起跳'
+  } else {
+    cue.hidden = true
+  }
 }
+
+function updateRunCoins() {
+  if (ride.coins > lastCoins) {
+    pickupUntil = ride.elapsed + .55
+    pickup.textContent = `金币 +${ride.coins - lastCoins}`
+  }
+  lastCoins = ride.coins
+  runCoinsEl.textContent = ride.coins
+  pickup.hidden = ride.paused || ride.remaining > 0 || ride.elapsed >= pickupUntil
+}
+
 const fullscreen = select('#fullscreen')
 function immersive(active) {
   document.body.classList.toggle('immersive', active)
@@ -295,9 +987,6 @@ fullscreen.onclick = async () => {
   }
 }
 document.addEventListener('fullscreenchange', () => toggle(fullscreen, !!document.fullscreenElement, document.fullscreenElement ? '退出全屏' : '全屏'))
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && document.body.classList.contains('immersive')) immersive(false)
-})
 let audio, gain, filter, output, audible = false
 function chime(start, end, length, delay = 0) {
   if (!audible) return
@@ -340,11 +1029,15 @@ document.addEventListener('visibilitychange', () => {
   lastTime = performance.now()
   if (audio) document.hidden ? audio.suspend() : audio.resume()
 })
+window.addEventListener('storage', event => {
+  if (event.key === PROFILE_KEY) profile.reload()
+})
 
 function updateCamera(jump, speed) {
   const blend = ride.mode === 'free' ? 0 : ride.blend
   const portrait = clamp((1.3 - camera.aspect) / .9, 0, 1)
   const bounce = jump.height * .18 - jump.land * .062
+  const terrainLift = ride.roadY + ride.terrainAir * .45
   followPosition.setFromCartesianCoords(-10.4 - portrait * .7, 4.6 + portrait * .74 + bounce - orbitHeight, 6.17 - portrait * 3.38)
   const closeUp = THREE.MathUtils.smoothstep(ride.crash, 0, .69)
   const yaw = view.yaw + shortestTurn(followPosition.theta - view.yaw) * blend + closeUp * 1.18
@@ -356,11 +1049,13 @@ function updateCamera(jump, speed) {
   const pullBack = 1 - (1 - blend) ** 2
   camera.fov = mix(mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend), 35 + portrait * 17, closeUp)
   camera.position.setFromSphericalCoords(mix(14, followPosition.radius, blend), polar, yaw)
-  const center = orbitHeight + jump.height * .87 * (1 - blend)
+  const center = orbitHeight + jump.height * .87 * (1 - blend) + terrainLift
   camera.position.y += center
+  const lateral = ride.mode === 'free' ? 0 : ride.lateralZ * blend
+  camera.position.z += lateral * .68
   camera.near = ride.crash ? Math.max(.1, camera.position.z - 5.23) : .1
   camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
-  camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), mix(center, 2.85 - portrait * .38 + bounce, blend), 0)
+  camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), mix(center, 2.85 - portrait * .38 + bounce + terrainLift, blend), lateral * .46 * (1 - closeUp))
   return yaw
 }
 
@@ -374,6 +1069,8 @@ function render(time) {
   const dust = ride.dust
   const airTime = ride.airTime
   const previousSpeed = ride.speed
+  const coinsBefore = ride.coins
+  const wasSliding = ride.sliding
   ride.advance(delta)
   if (ride.cleared !== cleared) {
     chime(660, ride.lastPerfect ? 1320 : 990, .17)
@@ -381,33 +1078,56 @@ function render(time) {
     if (ride.cleared % 5 === 0) chime(1318, 1760, .2, .18)
   }
   if ((airTime === 0 && ride.airTime > 0) || ride.airTime < airTime) chime(225, 620, .15)
+  if (!wasSliding && ride.sliding) chime(180, 95, .2)
   if (Math.floor(ride.speed / 5) > Math.floor(previousSpeed / 5)) chime(370, 555, .22)
   if (ride.dust < dust) chime(132, 54, .109)
+  if (ride.coins > coinsBefore) chime(1046, 1568, .12)
   if (previous !== ride.mode) {
     if (ride.mode === 'crash') chime(215, 63, .34)
     main.dataset.mode = ride.mode
     cue.hidden = true
-    if (ride.mode === 'over') summary()
+    pickup.hidden = true
+    if (ride.mode === 'over') finishRun()
   }
   const { jump, speed, phase, mode } = ride
+  const slide = slidePose(ride.slideTime)
   const playing = !ride.paused && mode !== 'crash' && mode !== 'over'
   const distance = ride.travel * units
   if (mode === 'free' && slider.valueAsNumber !== Math.round(speed)) showSpeed()
-  if (mode === 'race' && playing && !ride.remaining) {
-    main.classList.remove('launching')
-    updateHud()
+  if (mode === 'race') {
+    updateRunCoins()
+    if (playing && !ride.remaining) {
+      main.classList.remove('launching')
+      updateHud()
+    }
   }
+  const lighting = sampleLighting(ride.meters, profile.data.lighting)
   const impact = Math.sin(Math.min(1, ride.crash / .85) * Math.PI) ** 2
   const settle = 1 - THREE.MathUtils.smoothstep(ride.crash, .1, .78)
-  rider.rotation.z = jump.angle * settle - impact * .32
-  rider.position.y = jump.height * settle + impact * .475
-  bodyShadow.material.opacity = .24 / (1 + jump.height)
-  bodyShadow.scale.setScalar(1 + jump.height * .24)
-  frontShadow.material.opacity = .45 * Math.max(0, 1 - jump.front * 1.7)
-  rearShadow.material.opacity = .45 * Math.max(0, 1 - jump.rear * 1.7)
+  const slideView = { ...slide, tuck: slide.tuck * settle }
+  rider.rotation.z = jump.angle * settle - impact * .32 + ride.terrainPitch * settle
+  const laneT = ride.mode === 'free' ? 1 : Math.min(1, ride.laneElapsed / laneChangeTime)
+  const laneDir = Math.sign(ride.toLane - ride.fromLane)
+  rider.rotation.x = (ride.mode === 'free' ? 0 : laneDir * .17 * Math.sin(Math.PI * laneT) * settle) + slide.roll * settle
+  rider.rotation.y = slide.yaw * settle
+  rider.position.set(0, ride.terrainY + jump.height * settle + impact * .475 + slide.lift * settle, ride.lateralZ + slide.lateral * settle)
+  bike.root.rotation.set(slide.bikeRoll * settle, slide.bikeYaw * settle, 0)
+  bike.root.position.x = slide.lead * settle
+  bike.root.updateMatrix()
+  bodyShadow.position.y = roadHeight(ride.meters - .21 / units) + .002
+  rearShadow.position.y = roadHeight(ride.meters - 1.37 / units) + .002
+  frontShadow.position.y = roadHeight(ride.meters + 1.37 / units) + .002
+  bodyShadow.position.z = ride.lateralZ - .14
+  rearShadow.position.z = ride.lateralZ
+  frontShadow.position.z = ride.lateralZ
+  bodyShadow.material.opacity = .24 / (1 + jump.height + ride.terrainAir)
+  bodyShadow.scale.setScalar(1 + (jump.height + ride.terrainAir) * .24)
+  frontShadow.material.opacity = .45 * Math.max(0, 1 - jump.front * 1.7) * (1 - slide.amount * settle) / (1 + ride.terrainAir)
+  rearShadow.material.opacity = .45 * Math.max(0, 1 - jump.rear * 1.7) * (1 - slide.amount * settle) / (1 + ride.terrainAir)
   bike.update(phase, distance)
-  pedal(phase, jump, impact, ride.crash)
-  course(ride)
+  pedal(phase, jump, impact, ride.crash, slideView, bike.root.matrix)
+  course(ride, lighting)
+  coins(ride, lighting)
   for (const key in view) {
     view[key] = THREE.MathUtils.damp(view[key], target[key], 16, delta)
     if (Math.abs(view[key] - target[key]) < 1e-6) view[key] = target[key]
@@ -422,11 +1142,22 @@ function render(time) {
     filter.frequency.setTargetAtTime(340 + wind * 1260 + 75 * Math.sin(distance * .9), audio.currentTime, .08)
     gain.gain.setTargetAtTime(audible && playing ? .035 + wind * .168 : 0, audio.currentTime, .1)
   }
-  const warmth = route(ride)
-  sun.color.copy(daylight).lerp(golden, warmth)
-  sky.intensity = 2.17 - .52 * warmth
-  coast(distance, speed, yaw, warmth)
-  city(distance)
+  route(ride)
+  sun.color.copy(daySun).lerp(sunsetSun, lighting.warmth * .9).lerp(moonSun, lighting.night * .65)
+  sun.intensity = 1.68 * (1 - .72 * lighting.night) + .12 * lighting.warmth
+  rim.color.copy(dayRim).lerp(nightRim, lighting.night)
+  rim.intensity = 1.87 * (1 - .62 * lighting.night)
+  sky.color.copy(daySky).lerp(nightSky, lighting.night)
+  sky.groundColor.copy(dayGround).lerp(nightGround, lighting.night)
+  sky.intensity = 2.17 - .52 * lighting.warmth - 1.15 * lighting.night
+  coast(distance, speed, yaw, lighting, ride)
+  city(distance, lighting)
   renderer.render(world, camera)
 }
+
+buildGarageCards()
+profile.subscribe(() => syncProfileUI())
+syncProfileUI()
+showSpeed()
+syncInert()
 renderer.setAnimationLoop(render)

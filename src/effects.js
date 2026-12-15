@@ -52,11 +52,11 @@ export function createEffects(world, rider) {
       const angle = index * tau / stars.count
       if (hit) {
         const orbit = angle + ride.crash * 5
-        particle.position.set(.5 + 1.03 * Math.cos(orbit), 4.84 + .15 * Math.cos(orbit * 2), Math.sin(orbit))
+        particle.position.set(.5 + 1.03 * Math.cos(orbit), 4.84 + .15 * Math.cos(orbit * 2) + ride.terrainY, Math.sin(orbit))
         particle.scale.setScalar(.168 * THREE.MathUtils.smoothstep(ride.crash, .21, .5))
       } else {
         const spread = (.5 + noise(index + 92) * .65) * (1 + progress * 2.35)
-        particle.position.set(-1.1 - progress * 1.6, 1.18 + Math.sin(angle) * spread + progress * 2.46, Math.cos(angle) * spread)
+        particle.position.set(-1.1 - progress * 1.6, 1.18 + Math.sin(angle) * spread + progress * 2.46 + ride.terrainY, Math.cos(angle) * spread)
         particle.scale.setScalar((.09 + noise(index + 121) * .091) * (1 - progress ** 2))
       }
       particle.quaternion.copy(camera.quaternion)

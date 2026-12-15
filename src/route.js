@@ -15,6 +15,16 @@ const aqua = 0x10b9b3
 const gold = 0xffc43e
 const navy = 0x276083
 
+// 路灯按场景配置：滨海商业街、棕榈大道和黄昏海岸有路灯，
+// 阳光海岸、海滨游乐园和跨海大桥不设普通路灯。
+function marketLamp(add, left, depth, color) {
+  add('block', 0xd8976c, [left, .35, depth], [.16, .7, .16])
+  add('pole', navy, [left, 2.1, depth], [.07, 3.5, .07])
+  add('pole', white, [left, 3.82, depth], [.76, .07, .76])
+  add('cone', color, [left, 4.08, depth], [1.35, .58, 1.35])
+  add('ball', 0xffe29a, [left, 3.58, depth], [.56, .56, .56])
+}
+
 function market(add, parent) {
   const shops = scenery()
   const frontage = group(parent)
@@ -27,6 +37,9 @@ function market(add, parent) {
     add('pole', navy, [left, 2.16, -9], [.055, 1.6, .055])
     add('cone', index % 2 ? red : aqua, [left, 3, -9], [3.46, .9, 3.46])
     add('pole', white, [left, 2.55, -9], [3.48, .093, 3.48])
+  }
+  for (const side of [-1, 1]) {
+    marketLamp(add, 0, side * 7.8, side < 0 ? aqua : red)
   }
   shops.build(frontage)
   add('block', 0xffb755, [5, 1, -9.2], [3.74, 1.68, 1.92])
@@ -78,9 +91,11 @@ function avenue(add) {
         add('leaf', flower % 2 ? gold : 0xff606f, [left + flower * .55, .929, side * 7.64], [.299, .32, .35])
       }
     }
-    add('pole', navy, [4.7, 1.88, side * 7.57], [.127, 3.76, .127])
-    add('ball', 0xffedac, [4.7, 3.91, side * 7.57], [.72, .79, .72])
-    add('cone', navy, [4.7, 4.43, side * 7.57], [.93, .4, .93])
+    for (const left of [-length / 4, length / 4]) {
+      add('pole', navy, [left, 1.88, side * 7.57], [.127, 3.76, .127])
+      add('ball', 0xffedac, [left, 3.91, side * 7.57], [.72, .79, .72])
+      add('cone', navy, [left, 4.43, side * 7.57], [.93, .4, .93])
+    }
   }
 }
 

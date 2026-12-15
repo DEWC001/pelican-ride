@@ -32,7 +32,7 @@ const shapes = {
   tower: new THREE.CylinderGeometry(.405, .5, 1, 20)
 }
 const plaster = new THREE.MeshLambertMaterial()
-export function scenery() {
+export function scenery(material = plaster) {
   const batches = new Map()
   const transform = new THREE.Object3D()
   function add(type, color, position, size, rotation = [0, 0, 0]) {
@@ -45,7 +45,7 @@ export function scenery() {
   }
   function build(parent) {
     for (const [type, pieces] of batches) {
-      const batch = new THREE.InstancedMesh(shapes[type], plaster, pieces.length)
+      const batch = new THREE.InstancedMesh(shapes[type], material, pieces.length)
       pieces.forEach((piece, index) => {
         batch.setMatrixAt(index, piece.matrix)
         batch.setColorAt(index, piece.color)

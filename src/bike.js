@@ -1,19 +1,22 @@
 import { group, ring, rod, tube, oval, box, paint, loft, surface, tau } from './geometry.js'
 
-const mint = paint(0x43dcb3, .29, .14)
-const trim = paint(0x168f80, .37, .22)
 const silver = paint(0xe4edf1, .25, .46)
 const steel = paint(0x63778a, .32, .43)
 const rubber = 0x202831
 const leather = 0xa44722
 const gold = paint(0xffbd52, .32, .25)
 const ivory = 0xffefcb
+export const BIKE_PRESETS = {
+  'bike.mint': { primary: 0x43dcb3, trim: 0x168f80 },
+  'bike.coral': { primary: 0xff7667, trim: 0xc2444c },
+  'bike.navy': { primary: 0x315c9f, trim: 0x18346a }
+}
 export const crank = [-.16, .73, 0]
 export const radius = .82
 export const axle = 1.37
 export const grips = [.77, 2.23, .43]
 
-function wheel(bike, direction) {
+function wheel(bike, direction, palette) {
   const hub = group(bike, [direction * axle, radius, 0])
   const spinning = group(hub)
   ring(spinning, rubber, [0, 0, 0], .751, .069)
@@ -22,7 +25,7 @@ function wheel(bike, direction) {
   ring(spinning, steel, [0, 0, 0], .638, .009)
   rod(spinning, silver, [0, 0, -.125], [0, 0, .125], .062)
   for (const side of [-1, 1]) {
-    ring(spinning, trim, [0, 0, side * .066], .072, .017)
+    ring(spinning, palette.trim, [0, 0, side * .066], .072, .017)
     oval(hub, silver, [0, 0, side * .138], [.052, .052, .027])
   }
   for (let index = 0; index < 24; index++) {
@@ -35,22 +38,25 @@ function wheel(bike, direction) {
   rod(spinning, rubber, [0, -.64, 0], [0, -.58, 0], .013)
   const start = direction > 0 ? .78 : .89
   const length = direction > 0 ? 2.23 : 2.46
-  surface(hub, mint, 72, 18, (along, across) => {
+  surface(hub, palette.primary, 72, 18, (along, across) => {
     const angle = start + along * length
     const distance = .821 + .08 * Math.sin(Math.PI * across)
     return [distance * Math.cos(angle), distance * Math.sin(angle), .094 * Math.cos(across * Math.PI)]
   })
   for (const side of [-1, 1]) {
-    ring(hub, mint, [0, 0, .094 * side], .825, .014, length).rotation.z = start
+    ring(hub, palette.primary, [0, 0, .094 * side], .825, .014, length).rotation.z = start
     const angle = start + (direction > 0 ? length - .12 : length - .2)
     rod(hub, steel, [0, 0, side * .11], [.84 * Math.cos(angle), .84 * Math.sin(angle), side * .085], .012)
   }
   return spinning
 }
 
-export function createBike(parent) {
+export function createBike(parent, appearance = 'bike.mint') {
+  const preset = BIKE_PRESETS[appearance] || BIKE_PRESETS['bike.mint']
+  const mint = paint(preset.primary, .29, .14)
+  const trim = paint(preset.trim, .37, .22)
   const bike = group(parent)
-  const wheels = [-1, 1].map(direction => wheel(bike, direction))
+  const wheels = [-1, 1].map(direction => wheel(bike, direction, { primary: mint, trim }))
   const seat = [-.56, 1.74, 0]
   rod(bike, silver, seat, [-.65, 1.985, 0], .043)
   rod(bike, mint, crank, seat, .065)
@@ -102,7 +108,11 @@ export function createBike(parent) {
     box(pedal, gold, [0, 0, .115 * side], [.136, .032, .008], .004)
     return pedal
   })
-  return { pedals, update(angle, distance) {
+  return { root: bike, pedals, setAppearance(id = 'bike.mint') {
+    const next = BIKE_PRESETS[id] || BIKE_PRESETS['bike.mint']
+    mint.color.setHex(next.primary)
+    trim.color.setHex(next.trim)
+  }, update(angle, distance) {
     for (const wheel of wheels) wheel.rotation.z = -distance / radius
     drive.rotation.z = -angle
     pedals.forEach((pedal, index) => {

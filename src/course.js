@@ -1,11 +1,16 @@
 import * as THREE from 'three'
 import { box, flat, group, mesh, oval, ring, rod } from './geometry.js'
-import { units, duration } from './ride.js'
+import { units, duration, laneWidth, obstacles } from './ride.js'
 import { scenery } from './scenery.js'
+import { roadHeight, roadPitch } from './terrain.js'
 
 const orange = 0xff5525
 const ivory = 0xfff7df
 const black = 0x25334a
+const byKind = new Map(obstacles.map(item => [item.kind, item]))
+const reflectMaterial = new THREE.MeshBasicMaterial({
+  color: 0xfff1a8, transparent: true, opacity: 0, depthWrite: false
+})
 
 function build(parent, kind) {
   const model = group(parent)
@@ -71,6 +76,31 @@ function build(parent, kind) {
       ring(model, black, [0, .37, 1.45 * side], .347, .032)
       ring(model, ivory, [0, .37, 1.126 * side], .352, .028)
     }
+  } else if (kind === 'gate') {
+    for (const side of [-1, 1]) {
+      box(model, black, [0, .08, side * 1.72], [.54, .16, .46], .05)
+      box(model, 0xffb84d, [0, 1.7, side * 1.72], [.19, 3.24, .22], .025)
+      box(model, ivory, [0, .58, side * 1.72], [.21, .15, .24], .012)
+      box(model, orange, [0, 2.2, side * 1.72], [.205, .16, .235], .012)
+    }
+    box(model, orange, [0, 3.25, 0], [.36, .38, 3.62], .038)
+    for (let stripe = -3; stripe <= 3; stripe++) {
+      box(model, ivory, [0, 3.25, stripe * .48], [.372, .31, .2], .012).rotation.x = -.47
+    }
+    box(model, black, [0, 3.465, 0], [.375, .05, 3.5], .012)
+  } else if (kind === 'limbo') {
+    for (const side of [-1, 1]) {
+      box(model, black, [0, .08, side * 1.72], [.56, .16, .46], .05)
+      box(model, ivory, [0, 1.64, side * 1.72], [.18, 3.12, .2], .024)
+      box(model, orange, [0, 3.02, side * 1.72], [.21, .28, .23], .03)
+    }
+    rod(model, orange, [0, 3.24, -1.7], [0, 3.24, 1.7], .16)
+    for (const across of [-1.26, -.63, 0, .63, 1.26]) {
+      rod(model, ivory, [0, 3.24, across - .1], [0, 3.24, across + .1], .169)
+    }
+    for (const across of [-.95, 0, .95]) {
+      box(model, 0x04a594, [0, 3.52, across], [.28, .2, .26], .025)
+    }
   } else {
     rod(model, 0x995430, [0, .31, -1.74], [0, .31, 1.74], .31)
     for (const side of [-1, 1]) {
@@ -79,7 +109,15 @@ function build(parent, kind) {
       rod(model, orange, [0, .31, 1.212 * side], [0, .31, 1.42 * side], .321)
     }
   }
-  oval(model, new THREE.MeshBasicMaterial({color: 0x703e24, transparent: true, opacity: .21, depthWrite: false}), [-.084, .003, 0], [.55, .007, kind === 'box' ? 1.37 : 1.97])
+  const config = byKind.get(kind)
+  if (config?.overhead) {
+    box(model, reflectMaterial, [-(config.length / 2 + .027), 3.1, 0], [.014, .1, 2.9], .004)
+  } else if (config) {
+    box(model, reflectMaterial, [-(config.length / 2 + .026), config.height * .68, 0], [.014, .075, 2.6], .004)
+  }
+  if (!config?.overhead) {
+    oval(model, new THREE.MeshBasicMaterial({color: 0x703e24, transparent: true, opacity: .21, depthWrite: false}), [-.084, .003, 0], [.55, .007, kind === 'box' ? 1.37 : 1.97])
+  }
   model.traverse(node => { node.castShadow = node.receiveShadow = false })
   return model
 }
@@ -111,6 +149,45 @@ export function createCourse(world) {
     build(stretch)
     roadside.push(stretch)
   }
+
+  // Dashed lane dividers on the road between the three lanes.
+  const lineMaterial = flat(0xfff5dc)
+  const lineGeometry = new THREE.BoxGeometry(1, 1, 1)
+  const total = 164.5
+  const dashes = []
+  for (const across of [-1, 1]) {
+    for (let index = 0; index < 14; index++) {
+      const dash = mesh(world, lineGeometry, lineMaterial, [0, .012, across * laneWidth / 2])
+      dash.scale.set(4.7, .012, .13)
+      dash.castShadow = dash.receiveShadow = false
+      dashes.push({ node: dash, base: index * 11.75 })
+    }
+  }
+
+  // Night street lamps, light pools and bridge outline lights. All of them are
+  // instanced/unlit so the night scene adds no dynamic shadows.
+  const lampMaterial = new THREE.MeshBasicMaterial({ color: 0xffe7a6, transparent: true, opacity: 0, depthWrite: false })
+  const poolMaterial = new THREE.MeshBasicMaterial({ color: 0xffdc8c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+  const bulbGeometry = new THREE.SphereGeometry(.17, 10, 8)
+  const poolGeometry = new THREE.CircleGeometry(1, 24)
+  poolGeometry.rotateX(-Math.PI / 2)
+  const bulbs = new THREE.InstancedMesh(bulbGeometry, lampMaterial, 32)
+  const lightPools = new THREE.InstancedMesh(poolGeometry, poolMaterial, 32)
+  bulbs.frustumCulled = lightPools.frustumCulled = false
+  bulbs.castShadow = bulbs.receiveShadow = lightPools.castShadow = lightPools.receiveShadow = false
+  world.add(bulbs, lightPools)
+  const bridgeMaterial = new THREE.MeshBasicMaterial({ color: 0x86e9ff, transparent: true, opacity: 0, depthWrite: false })
+  const bridgeLights = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bridgeMaterial, 32)
+  bridgeLights.frustumCulled = false
+  bridgeLights.castShadow = bridgeLights.receiveShadow = false
+  world.add(bridgeLights)
+  const lampDummy = new THREE.Object3D()
+  const lampSpan = 16 * 8 * units
+  const beam = mesh(world, new THREE.CircleGeometry(1, 28), new THREE.MeshBasicMaterial({ color: 0xffefb5, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), [4.6, .021, 0])
+  beam.rotation.x = -Math.PI / 2
+  beam.scale.set(4.6, 2.15, 1)
+  beam.castShadow = beam.receiveShadow = false
+
   const pools = new Map()
   const marker = group(world)
   for (const across of [-1.16, 1.16]) {
@@ -120,16 +197,23 @@ export function createCourse(world) {
       chevron.castShadow = chevron.receiveShadow = false
     }
   }
-  return ride => {
+  return (ride, lighting = { night: 0, lamps: 0 }) => {
+    const { night = 0, lamps = 0 } = lighting
     const fade = ride.dust
     dust.visible = fade < 1
     if (dust.visible) {
       cloud.opacity = .76 * (1 - fade)
       dust.children.forEach((puff, index) => {
         const side = index % 2 ? 1 : -1
-        puff.position.set(side * 1.37 - fade * (1.34 + index * .117), .055 + fade * (index % 3 + 1) * .156, Math.sin(index * 4) * (.17 + fade * .31))
+        puff.position.set(side * 1.37 - fade * (1.34 + index * .117), ride.roadY + .055 + fade * (index % 3 + 1) * .156, ride.lateralZ + Math.sin(index * 4) * (.17 + fade * .31))
         puff.scale.setScalar(.054 + fade * .14)
       })
+    }
+    for (const dash of dashes) {
+      dash.node.position.x = THREE.MathUtils.euclideanModulo(dash.base - ride.travel * units, total) - 20
+      const at = ride.meters + dash.node.position.x / units
+      dash.node.position.y = roadHeight(at) + .012
+      dash.node.rotation.z = roadPitch(at)
     }
     roadside.forEach((stretch, index) => {
       stretch.visible = ride.mode !== 'free'
@@ -137,21 +221,75 @@ export function createCourse(world) {
       stretch.position.x = THREE.MathUtils.euclideanModulo(21 * index - ride.travel * units + 24, 189) - 24
     })
     for (const models of pools.values()) for (const model of models) model.visible = false
-    for (const obstacle of ride.queue) {
-      const gap = obstacle.at - ride.meters + ride.remaining * 5
-      if (gap < -5 || gap > 41) continue
-      if (!pools.has(obstacle.kind)) pools.set(obstacle.kind, [])
-      const models = pools.get(obstacle.kind)
-      let model = models.find(item => !item.visible)
-      if (!model) {
-        model = build(world, obstacle.kind)
-        models.push(model)
+    const ahead = Math.max(41, Math.min(92, ride.speed / 3.6 * 1.4))
+    for (const group of ride.queue) {
+      const gap = group.at - ride.meters + ride.remaining * 5
+      if (gap < -6 || gap > ahead) continue
+      for (const block of group.blocks) {
+        if (!pools.has(block.kind)) pools.set(block.kind, [])
+        const models = pools.get(block.kind)
+        let model = models.find(item => !item.visible)
+        if (!model) {
+          model = build(world, block.kind)
+          models.push(model)
+        }
+        model.visible = true
+        const at = group.at + ride.remaining * 5
+        model.position.set(gap * units, roadHeight(at), block.lane * laneWidth)
+        model.rotation.z = roadPitch(at)
       }
-      model.visible = true
-      model.position.x = gap * units
     }
-    const next = ride.upcoming
-    marker.visible = ride.mode === 'race' && !ride.remaining && !!next && ride.airTime >= duration
-    if (marker.visible) marker.position.x = (next.at - ride.meters - ride.speed / 3.6 * .45) * units
+    reflectMaterial.opacity = night * .86
+    lampMaterial.opacity = lamps * .92
+    poolMaterial.opacity = lamps * .13
+    bridgeMaterial.opacity = night * .92
+    bulbs.visible = lightPools.visible = lamps > .02
+    for (let index = 0; index < 32; index++) {
+      const side = index < 16 ? -1 : 1
+      const slot = index % 16
+      const across = THREE.MathUtils.euclideanModulo(slot * 8 * units - ride.travel * units, lampSpan) - 20
+      const at = ride.meters + across / units
+      lampDummy.rotation.set(0, 0, 0)
+      lampDummy.position.set(across, 4.24 + roadHeight(at), side * 6.05)
+      lampDummy.scale.set(1, 1, 1)
+      lampDummy.updateMatrix()
+      bulbs.setMatrixAt(index, lampDummy.matrix)
+      lampDummy.position.set(across, .018 + roadHeight(at), side * 2.9)
+      lampDummy.rotation.z = roadPitch(at)
+      lampDummy.scale.set(4.7, 1, 2.1)
+      lampDummy.updateMatrix()
+      lightPools.setMatrixAt(index, lampDummy.matrix)
+    }
+    bulbs.instanceMatrix.needsUpdate = lightPools.instanceMatrix.needsUpdate = true
+    const bridgeZone = Math.floor((((ride.meters % 1200) + 1200) % 1200) / 200) === 4
+    bridgeLights.visible = lamps > .02 && bridgeZone
+    if (bridgeLights.visible) {
+      for (let index = 0; index < 32; index++) {
+        const side = index < 16 ? -1 : 1
+        const slot = index % 16
+        const across = THREE.MathUtils.euclideanModulo(slot * 5 * units - ride.travel * units, 16 * 5 * units) - 20
+        const at = ride.meters + across / units
+        lampDummy.rotation.set(0, 0, 0)
+        lampDummy.position.set(across, .82 + roadHeight(at), side * 6.52)
+        lampDummy.rotation.z = roadPitch(at)
+        lampDummy.scale.set(.62, .085, .13)
+        lampDummy.updateMatrix()
+        bridgeLights.setMatrixAt(index, lampDummy.matrix)
+      }
+      bridgeLights.instanceMatrix.needsUpdate = true
+    }
+    beam.visible = night > .02
+    beam.material.opacity = night * .19
+    beam.position.y = roadHeight(ride.meters + 4.6 / units) + .021
+    beam.position.z = ride.lateralZ
+    const blocker = ride.blocker
+    marker.visible = ride.mode === 'race' && !ride.remaining && !!blocker && !blocker.block.overhead && ride.airTime >= duration
+    if (marker.visible) {
+      marker.position.x = (blocker.group.at - ride.meters - ride.speed / 3.6 * .45) * units
+      const at = blocker.group.at - ride.speed / 3.6 * .45
+      marker.position.y = roadHeight(at)
+      marker.position.z = blocker.block.lane * laneWidth
+      marker.rotation.z = roadPitch(at)
+    }
   }
 }

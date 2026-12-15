@@ -13,40 +13,101 @@
     <header>
       <div class="brand">
         <h1><svg viewBox="0 0 40 29" aria-hidden="true"><path d="M5 3h34l-4 6H5a3 3 0 0 1 0-6M10 12h23l-4 6H10a3 3 0 0 1 0-6M15 21h12l-4 6h-8a3 3 0 0 1 0-6"/></svg>Pelican Ride</h1>
-        <div class="best"><svg viewBox="0 0 24 24"><path fill="#eda32c" d="M8 4H2v3q0 6 8 7v-2Q4 11 4 6h4m8-2h6v3q0 6-8 7v-2q6-1 6-6h-4M11 14v5H7v2h10v-2h-4v-5"/><path fill="#ffc141" d="M6 2h12v6q0 8-6 8T6 8Z"/></svg>最远 <strong id="best">0 m</strong></div>
+        <button class="best" id="bestButton" type="button" aria-label="查看本机排行榜"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#eda32c" d="M8 4H2v3q0 6 8 7v-2Q4 11 4 6h4m8-2h6v3q0 6-8 7v-2q6-1 6-6h-4M11 14v5H7v2h10v-2h-4v-5"/><path fill="#ffc141" d="M6 2h12v6q0 8-6 8T6 8Z"/></svg>最远 <strong id="best">0 m</strong></button>
+        <div class="coinHud" aria-label="本局金币"><span class="coinIcon" aria-hidden="true"></span><strong id="runCoins">0</strong><span>金币</span></div>
       </div>
       <div class="tools">
-        <button id="sound" aria-label="开启音效" title="开启音效"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button>
-        <button id="fullscreen" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/><path class="on" d="M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5"/></svg></button>
-        <button id="pause" title="暂停挑战" aria-label="暂停挑战"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
+        <button id="garage" type="button" aria-label="打开车库" title="车库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20h-6v-6H9v6H3Z"/></svg></button>
+        <button id="sound" type="button" aria-label="开启音效" title="开启音效"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button>
+        <button id="fullscreen" type="button" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/><path class="on" d="M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5"/></svg></button>
+        <button id="pause" type="button" title="暂停挑战" aria-label="暂停挑战"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
       </div>
     </header>
-    <div class="hud"><div class="distance"><span id="meters">0</span> m</div><small id="velocity">18 km/h</small>
+    <div class="hud">
+      <div class="distance"><span id="meters">0</span> m</div><small id="velocity">18 km/h</small>
       <div class="route"><span id="district">阳光海岸</span><div id="progress"></div></div>
+      <div id="laneGuide" hidden aria-hidden="true"></div>
+      <div id="pickup" hidden></div>
       <div id="milestone" hidden></div>
     </div>
     <div id="cue" hidden></div>
-    <div class="overlay" hidden>
+    <div class="overlay" id="summaryOverlay" hidden>
       <div class="summary" role="dialog" aria-modal="true" aria-labelledby="result">
         <h2 id="result">挑战暂停</h2>
         <div class="total"><strong id="score">0</strong> m</div>
         <div class="stats"><span id="passed"></span><span id="perfect"></span><span id="topSpeed"></span></div>
-        <button class="primary" id="continue">继续挑战</button>
-        <button id="back">返回首页</button>
+        <div class="coinsLine">本局金币 <strong id="scoreCoins">0</strong><i></i>累计余额 <strong id="wallet">0</strong></div>
+        <div id="rankLine"></div>
+        <div id="pauseWarning" class="notice" hidden></div>
+        <div id="settleWarning" class="notice danger" hidden></div>
+        <div class="summaryActions">
+          <button class="primary" id="continue" type="button">继续挑战</button>
+          <button id="retrySettle" type="button" hidden>重试结算</button>
+          <button id="viewBoard" type="button">查看榜单</button>
+          <button id="back" type="button">返回首页</button>
+        </div>
       </div>
     </div>
+    <div class="overlay" id="garageOverlay" hidden>
+      <div class="panel garage" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+        <div class="panelHead">
+          <h2 id="garageTitle">车库</h2>
+          <button class="close" id="garageClose" type="button" aria-label="关闭车库">×</button>
+        </div>
+        <div class="balance">余额 <strong id="walletGarage">0</strong> 金币</div>
+        <div class="trialBar" id="trialBar" hidden><span id="trialNote"></span><button class="action secondary" id="cancelTrial" type="button">取消试穿</button></div>
+        <div class="garageBody">
+          <div class="itemGroup">
+            <h3>自行车</h3>
+            <div class="itemGrid" id="bikeItems"></div>
+          </div>
+          <div class="itemGroup">
+            <h3>骑行服</h3>
+            <div class="itemGrid" id="kitItems"></div>
+          </div>
+        </div>
+        <div class="garageDetail">
+          <div class="detailTitle" id="detailName"></div>
+          <div class="detailNote" id="detailNote"></div>
+          <div class="detailRow"><span class="detailStatus" id="detailStatus"></span><button class="action" id="detailAction" type="button"></button></div>
+        </div>
+        <div class="lightingRow">
+          <span>光照</span>
+          <div class="segmented" role="group" aria-label="光照模式">
+            <button id="lightAuto" type="button">自动昼夜</button>
+            <button id="lightDay" type="button">始终白天</button>
+          </div>
+        </div>
+        <div class="notice danger" id="garageMessage" hidden></div>
+        <div class="panelFoot"><button class="primary" id="garageDone" type="button">完成</button></div>
+      </div>
+    </div>
+    <div class="overlay" id="boardOverlay" hidden>
+      <div class="panel board" role="dialog" aria-modal="true" aria-labelledby="boardTitle">
+        <div class="panelHead">
+          <h2 id="boardTitle">本机前十</h2>
+          <button class="close" id="boardClose" type="button" aria-label="关闭榜单">×</button>
+        </div>
+        <div class="notice" id="boardNotice" hidden></div>
+        <div class="legacy" id="boardLegacy" hidden></div>
+        <ol id="boardList"></ol>
+        <div class="empty" id="boardEmpty" hidden>还没有挑战记录，完成一局挑战就会出现在这里。</div>
+        <div class="panelFoot"><button class="primary" id="boardDone" type="button">返回</button></div>
+      </div>
+    </div>
+    <div class="storageWarning" id="storageWarning" role="status" hidden></div>
     <footer>
       <div class="controls">
       <section aria-label="骑行控制">
-        <button id="play" aria-label="暂停骑行" title="暂停骑行"><svg viewBox="0 0 24 24"><path class="off" d="M6 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H7q-1 0-1-1ZM14 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1h-2q-1 0-1-1Z"/><path class="on" d="M6 5q0-2 2-1l12 7q1 1 0 2L8 20q-2 1-2-1Z"/></svg></button>
+        <button id="play" type="button" aria-label="暂停骑行" title="暂停骑行"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="off" d="M6 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H7q-1 0-1-1ZM14 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1h-2q-1 0-1-1Z"/><path class="on" d="M6 5q0-2 2-1l12 7q1 1 0 2L8 20q-2 1-2-1Z"/></svg></button>
         <div class="speed"><output for="speed">18</output><span>km/h</span></div>
         <input id="speed" aria-label="骑行速度（千米每小时）" type="range" min="1" max="40" value="18">
         <i></i>
-        <button id="reset" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.7 9A8.5 8.5 0 1 1 4 16"/></svg></button>
+        <button id="reset" type="button" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.7 9A8.5 8.5 0 1 1 4 16"/></svg></button>
       </section>
-      <button class="primary" id="start"><svg viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M5 5q0-3 3-1l12 7q2 1 0 2L8 20q-3 2-3-1Z"/></svg>开始挑战</button>
+      <button class="primary" id="start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke="none" fill="currentColor" d="M5 5q0-3 3-1l12 7q2 1 0 2L8 20q-3 2-3-1Z"/></svg>开始挑战</button>
       </div>
-      <div class="hint">拖拽环视<b></b><span>滚轮缩放</span><b></b>点击跳跃</div>
+      <div class="hint">拖拽环视<b></b><span class="zoom">滚轮缩放</span><b></b><span class="jump">点击/空格试跳</span></div>
     </footer>
   </main>
   <script type="module" src="/src/main.js"></script>

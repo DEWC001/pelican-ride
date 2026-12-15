@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { group, tau } from './geometry.js'
 import { noise, scenery, texture, ground } from './scenery.js'
+import { roadHeight } from './terrain.js'
+import { units } from './ride.js'
 
 function sky(world) {
   world.background = new THREE.Color(0x69c7f0)
@@ -53,11 +55,14 @@ function sky(world) {
   const disc = new THREE.Mesh(new THREE.SphereGeometry(4.9, 36, 18), new THREE.MeshBasicMaterial({color: 0xffefab, transparent: true, fog: false, depthWrite: false}))
   disc.position.set(58, 9.8, -21)
   world.add(disc)
-  const daySky = world.background.clone(), nightSky = new THREE.Color(0x6368ab)
-  const dayFog = world.fog.color.clone(), nightFog = new THREE.Color(0xffc18d)
+  const daySky = world.background.clone(), nightSky = new THREE.Color(0x15234d), sunsetSky = new THREE.Color(0xe699cb)
+  const dayFog = world.fog.color.clone(), sunsetFog = new THREE.Color(0xffc18d), nightFog = new THREE.Color(0x16223d)
+  const warmTint = new THREE.Color(0xffb183), nightTint = new THREE.Color(0x18305f)
+  const moon = new THREE.Color(0xdbe8ff)
   const land = scenery()
   for (let index = 0; index < 42; index++) {
     const angle = index * tau / 42
+    if (Math.cos(angle) > .35) continue
     const distance = 82 + noise(index + 56) * 25
     const height = 3 + 10 * noise(index + 66)
     land.add('ball', 0x4897a9, [Math.cos(angle) * distance, -1, Math.sin(angle) * distance], [32, height, 28])
@@ -78,12 +83,79 @@ function sky(world) {
     bird.scale.setScalar(size)
     world.add(bird)
   }
-  return warmth => {
-    dusk.visible = disc.visible = warmth > 0
+  return ({ warmth, night }) => {
+    dusk.visible = warmth > .01
     dusk.material.opacity = warmth * .86
-    disc.material.opacity = warmth
-    world.background.copy(daySky).lerp(nightSky, warmth)
-    world.fog.color.copy(dayFog).lerp(nightFog, warmth)
+    disc.visible = warmth > .01 || night > .04
+    disc.material.opacity = Math.min(1, warmth + night * .72)
+    disc.material.color.setHex(0xffefab).lerp(moon, night)
+    dome.material.color.setHex(0xffffff).lerp(warmTint, warmth * .45).lerp(nightTint, night)
+    world.background.copy(daySky).lerp(sunsetSky, warmth * .55).lerp(nightSky, night)
+    world.fog.color.copy(dayFog).lerp(sunsetFog, warmth).lerp(nightFog, night)
+  }
+}
+
+function terrainRibbon(world, sand) {
+  const length = 520
+  const width = 13
+  const segments = 260
+  const step = length / segments
+  const positions = new Float32Array((segments + 1) * 2 * 3)
+  const uvs = new Float32Array((segments + 1) * 2 * 2)
+  const indices = []
+  for (let index = 0; index <= segments; index++) {
+    const x = -length / 2 + index * step
+    positions.set([x, 0, -width / 2], index * 6)
+    positions.set([x, 0, width / 2], index * 6 + 3)
+    uvs.set([index / segments, 1], index * 4)
+    uvs.set([index / segments, 0], index * 4 + 2)
+    if (index < segments) {
+      const a = index * 2
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+  geometry.setIndex(indices)
+  const surface = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: sand, side: THREE.DoubleSide }))
+  surface.frustumCulled = false
+  surface.castShadow = surface.receiveShadow = false
+  world.add(surface)
+
+  const skirts = [-1, 1].map(side => {
+    const points = new Float32Array((segments + 1) * 2 * 3)
+    const lines = []
+    for (let index = 0; index <= segments; index++) {
+      const x = -length / 2 + index * step
+      points.set([x, 0, side * width / 2], index * 6)
+      points.set([x, -.08, side * width / 2], index * 6 + 3)
+      if (index < segments) {
+        const a = index * 2
+        lines.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+      }
+    }
+    const skirtGeometry = new THREE.BufferGeometry()
+    skirtGeometry.setAttribute('position', new THREE.BufferAttribute(points, 3))
+    skirtGeometry.setIndex(lines)
+    const skirt = new THREE.Mesh(skirtGeometry, new THREE.MeshBasicMaterial({ color: 0xe6c18f, side: THREE.DoubleSide }))
+    skirt.frustumCulled = false
+    skirt.castShadow = skirt.receiveShadow = false
+    world.add(skirt)
+    return { points, geometry: skirtGeometry }
+  })
+
+  return ride => {
+    const origin = ride.meters
+    for (let index = 0; index <= segments; index++) {
+      const x = -length / 2 + index * step
+      const height = roadHeight(origin + x / units)
+      positions[index * 6 + 1] = height
+      positions[index * 6 + 4] = height
+      for (const skirt of skirts) skirt.points[index * 6 + 1] = height
+    }
+    geometry.attributes.position.needsUpdate = true
+    for (const skirt of skirts) skirt.geometry.attributes.position.needsUpdate = true
   }
 }
 
@@ -108,12 +180,15 @@ function road(world) {
     }
   })
   sand.repeat.x = 40
-  ground(world, 0xffffff, 0, 13, -.009, sand)
+  const ribbon = terrainRibbon(world, sand)
   ground(world, 0xfff2ce, -6.8, .6, -.008)
   ground(world, 0xecd4b4, 7.8, 2.6, -.009)
   ground(world, 0xfff5d4, 6.65, .3, -.005)
   ground(world, 0xa5d999, 135, 252, -.018)
-  return distance => { sand.offset.x = distance / 13 % 1 }
+  return (distance, ride) => {
+    sand.offset.x = distance / 13 % 1
+    ribbon(ride)
+  }
 }
 
 function harbor(world) {
@@ -178,11 +253,17 @@ function harbor(world) {
     boat.rotation.y = Math.atan2(-left, -depth) * .55
     return boat
   })
-  return (distance, warmth) => {
-    reflection.visible = warmth > 0
-    reflection.material.opacity = warmth * .76
-    water.material.color.setHex(0xffffff).lerp(sunset, warmth)
-    if (warmth) {
+  const moonSea = new THREE.Color(0x6c89ba)
+  const moonGlow = new THREE.Color(0xc9dcff)
+  const shimmerDay = new THREE.Color(0xffffff), shimmerNight = new THREE.Color(0x9dbcf5)
+  return (distance, { warmth, night }) => {
+    const glow = Math.max(warmth * .76, night * .58)
+    reflection.visible = glow > .01
+    reflection.material.opacity = glow
+    reflection.material.color.setHex(0xffdb84).lerp(moonGlow, night)
+    water.material.color.setHex(0xffffff).lerp(sunset, warmth).lerp(moonSea, night)
+    shimmer.material.color.copy(shimmerDay).lerp(shimmerNight, night)
+    if (glow > .01) {
       for (let index = 0; index < reflection.count; index++) {
         const along = index / reflection.count
         sparkle.position.set(20 + along * 40, -.191, -7.8 - along * 13.2 + noise(index) * 1.5)
@@ -233,10 +314,10 @@ export function createCoast(world, rider) {
   const promenade = road(world)
   const waves = harbor(world)
   const breeze = wind(rider)
-  return (distance, speed, yaw, warmth) => {
-    daylight(warmth)
-    promenade(distance)
-    waves(distance, warmth)
+  return (distance, speed, yaw, lighting, ride) => {
+    daylight(lighting)
+    promenade(distance, ride)
+    waves(distance, lighting)
     breeze(distance, speed, yaw)
   }
 }
