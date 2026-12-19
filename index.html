@@ -18,15 +18,16 @@
       </div>
       <div class="tools">
         <button id="garage" type="button" aria-label="打开车库" title="车库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20h-6v-6H9v6H3Z"/></svg></button>
-        <button id="sound" type="button" aria-label="开启音效" title="开启音效"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button>
+        <button id="sound" type="button" aria-label="开启声音" title="开启声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg></button>
         <button id="fullscreen" type="button" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/><path class="on" d="M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5"/></svg></button>
         <button id="pause" type="button" title="暂停挑战" aria-label="暂停挑战"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
       </div>
     </header>
     <div class="hud">
-      <div class="distance"><span id="meters">0</span> m</div><small id="velocity">18 km/h</small>
+      <div class="distance"><span id="meters">0</span> m</div><small id="velocity">22 km/h</small>
       <div class="route"><span id="district">阳光海岸</span><div id="progress"></div></div>
       <div id="laneGuide" hidden aria-hidden="true"></div>
+      <div id="powerupHud" hidden aria-label="当前生效道具"></div>
       <div id="pickup" hidden></div>
       <div id="milestone" hidden></div>
     </div>
@@ -78,6 +79,13 @@
             <button id="lightDay" type="button">始终白天</button>
           </div>
         </div>
+        <div class="lightingRow">
+          <span>声音</span>
+          <div class="segmented" role="group" aria-label="声音通道">
+            <button id="bgmToggle" type="button">背景音乐</button>
+            <button id="sfxToggle" type="button">游戏音效</button>
+          </div>
+        </div>
         <div class="notice danger" id="garageMessage" hidden></div>
         <div class="panelFoot"><button class="primary" id="garageDone" type="button">完成</button></div>
       </div>
@@ -100,8 +108,8 @@
       <div class="controls">
       <section aria-label="骑行控制">
         <button id="play" type="button" aria-label="暂停骑行" title="暂停骑行"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="off" d="M6 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H7q-1 0-1-1ZM14 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1h-2q-1 0-1-1Z"/><path class="on" d="M6 5q0-2 2-1l12 7q1 1 0 2L8 20q-2 1-2-1Z"/></svg></button>
-        <div class="speed"><output for="speed">18</output><span>km/h</span></div>
-        <input id="speed" aria-label="骑行速度（千米每小时）" type="range" min="1" max="40" value="18">
+        <div class="speed"><output for="speed">22</output><span>km/h</span></div>
+        <input id="speed" aria-label="骑行速度（千米每小时）" type="range" min="1" max="40" value="22">
         <i></i>
         <button id="reset" type="button" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.7 9A8.5 8.5 0 1 1 4 16"/></svg></button>
       </section>

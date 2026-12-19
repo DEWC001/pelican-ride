@@ -6,7 +6,7 @@ import { units } from './ride.js'
 
 function sky(world) {
   world.background = new THREE.Color(0x69c7f0)
-  world.fog = new THREE.Fog(0xe2f6ef, 13, 119)
+  world.fog = new THREE.Fog(0xe2f6ef, 18, 165)
   const map = texture(8192, 768, (ink, width, height) => {
     const wash = ink.createLinearGradient(0, 0, 0, height)
     wash.addColorStop(0, '#69c7f0')

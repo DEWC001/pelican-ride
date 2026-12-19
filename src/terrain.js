@@ -1,12 +1,11 @@
-// Rolling road profile shared by physics, rendering and obstacle placement.
-// Distances are race/free metres; heights are world units (1 game metre = 2.35
-// world units horizontally).
-export const terrainStart = 50
-export const terrainSpan = 70
+// Rolling coastal road profile shared by physics, rendering, platforms, and
+// obstacle placement. Distances are in game metres (1 m = 2.35 world units).
+export const terrainStart = 18
+export const terrainSpan = 38
 export const terrainWaves = [
-  { amplitude: 1.9, length: 46, phase: 0 },
-  { amplitude: .95, length: 27, phase: 1.3 },
-  { amplitude: .5, length: 82, phase: 2.1 }
+  { amplitude: 3.05, length: 42, phase: 0 },
+  { amplitude: 1.65, length: 24, phase: 1.2 },
+  { amplitude: 1.05, length: 74, phase: 2.3 }
 ]
 
 const clamp01 = value => Math.min(1, Math.max(0, value))

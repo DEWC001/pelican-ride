@@ -6,7 +6,8 @@ import { createPelican } from './pelican.js'
 import { createCoast } from './coast.js'
 import { createCity } from './city.js'
 import { createCoins } from './coins.js'
-import { Ride, units, duration, laneChangeTime, slidePose } from './ride.js'
+import { createPowerups } from './powerups.js'
+import { Ride, units, duration, laneChangeTime, slidePose, POWERUPS } from './ride.js'
 import { createCourse } from './course.js'
 import { createEffects } from './effects.js'
 import { createRoute } from './route.js'
@@ -14,6 +15,7 @@ import { createProfileStore, ITEMS, ITEM_LIST, PROFILE_KEY } from './profile.js'
 import { createInput } from './input.js'
 import { sampleLighting } from './lighting.js'
 import { roadHeight } from './terrain.js'
+import { createAudioEngine } from './audio.js'
 
 const select = selector => document.querySelector(selector)
 const main = select('main')
@@ -32,9 +34,11 @@ const coast = createCoast(world, rider)
 const city = createCity(world)
 const course = createCourse(world)
 const coins = createCoins(world)
+const powerups = createPowerups(world, rider)
 const effects = createEffects(world, rider)
 const route = createRoute(world)
 const ride = new Ride()
+const audioEngine = createAudioEngine()
 const sky = new THREE.HemisphereLight(0xe2f3ff, 0xe5e9fa, 2.17)
 world.add(sky)
 const sun = new THREE.DirectionalLight(0xfff0d4, 1.68)
@@ -116,7 +120,9 @@ const storageWarning = select('#storageWarning')
 const milestone = select('#milestone')
 const cue = select('#cue')
 const laneGuide = select('#laneGuide')
+const powerupHud = select('#powerupHud')
 const pickup = select('#pickup')
+const coinHudEl = select('.coinHud')
 const bestEl = select('#best')
 const runCoinsEl = select('#runCoins')
 const walletGarage = select('#walletGarage')
@@ -146,6 +152,8 @@ const trialBar = select('#trialBar')
 const trialNote = select('#trialNote')
 const lightAuto = select('#lightAuto')
 const lightDay = select('#lightDay')
+const bgmToggle = select('#bgmToggle')
+const sfxToggle = select('#sfxToggle')
 const boardList = select('#boardList')
 const boardNoticeEl = select('#boardNotice')
 const boardLegacy = select('#boardLegacy')
@@ -188,6 +196,21 @@ let recordShown = false
 let lastCoins = 0
 let pickupUntil = 0
 let lastGuideKey = ''
+let audioLastToLane = 0
+let audioLastSliding = false
+let audioLastSlideStart = -1
+let audioLastGrounded = true
+let audioLastDistrict = 0
+let lastPowerupSeq = 0
+let lastShieldBreakSeq = 0
+let lastSmashSeq = 0
+let lastLandSeq = 0
+let lastDiveSeq = 0
+let lastRampSeq = 0
+let smoothPitch = 0
+let smoothCamY = 0
+let powerupBannerUntil = 0
+let powerupBannerText = ''
 let pendingRun = null
 let settledRunId = null
 let settlingRunId = null
@@ -330,6 +353,10 @@ function updateGarageUI() {
   lightDay.classList.toggle('active', lighting === 'day')
   lightAuto.setAttribute('aria-pressed', lighting === 'auto' ? 'true' : 'false')
   lightDay.setAttribute('aria-pressed', lighting === 'day' ? 'true' : 'false')
+  bgmToggle.classList.toggle('active', audioEngine.bgmEnabled)
+  sfxToggle.classList.toggle('active', audioEngine.sfxEnabled)
+  bgmToggle.setAttribute('aria-pressed', audioEngine.bgmEnabled ? 'true' : 'false')
+  sfxToggle.setAttribute('aria-pressed', audioEngine.sfxEnabled ? 'true' : 'false')
 }
 
 function showGarageMessage(text) {
@@ -346,6 +373,7 @@ function selectGarageItem(id) {
   garageMessage.hidden = true
   applyAppearance()
   updateGarageUI()
+  audioEngine.playUi('click')
 }
 
 function openGarage() {
@@ -358,6 +386,8 @@ function openGarage() {
   updateGarageUI()
   garageOverlay.hidden = false
   syncInert()
+  needFrame = true
+  audioEngine.playUi('click')
   select('#garageDone').focus({ preventScroll: true })
 }
 
@@ -369,6 +399,8 @@ function closeGarage() {
   garageMessage.hidden = true
   applyAppearance()
   syncInert()
+  needFrame = true
+  audioEngine.playUi('close')
   if (summaryOverlay.hidden) canvas.focus({ preventScroll: true })
 }
 
@@ -379,6 +411,8 @@ function openBoard(notice = '') {
   updateBoardUI()
   boardOverlay.hidden = false
   syncInert()
+  needFrame = true
+  audioEngine.playUi('click')
   select('#boardDone').focus({ preventScroll: true })
 }
 
@@ -389,6 +423,8 @@ function closeBoard() {
   boardNotice = ''
   updateBoardUI()
   syncInert()
+  needFrame = true
+  audioEngine.playUi('close')
   if (!summaryOverlay.hidden) {
     if (!continueButton.disabled) continueButton.focus({ preventScroll: true })
     else if (!retryButton.hidden) retryButton.focus({ preventScroll: true })
@@ -424,10 +460,12 @@ async function handleDetailAction() {
       else if (result?.reason === 'locked') showGarageMessage('尚未拥有该物品')
       else if (result?.reason === 'unknown') showGarageMessage('物品不存在')
       else showGarageMessage('操作没有完成，请稍后重试')
+      audioEngine.playUi('error')
     } else {
       trial = null
       selectedItem = item.id
       applyAppearance()
+      audioEngine.playUi(owned ? 'equip' : 'purchase')
     }
   } catch (error) {
     showGarageMessage(error?.name === 'AbortError'
@@ -446,7 +484,12 @@ async function changeLighting(mode) {
   updateGarageUI()
   try {
     const result = await guarded(signal => profile.setLighting(mode, { signal }))
-    if (!result?.ok) showGarageMessage('光照模式保存失败，请稍后重试')
+    if (!result?.ok) {
+      showGarageMessage('光照模式保存失败，请稍后重试')
+      audioEngine.playUi('error')
+    } else {
+      audioEngine.playUi('click')
+    }
   } catch (error) {
     showGarageMessage(error?.name === 'AbortError'
       ? '其他页面正在写入，请稍后重试'
@@ -501,6 +544,7 @@ canvas.addEventListener('wheel', event => {
 select('#reset').onclick = () => {
   view.yaw = initial.yaw + Math.atan2(Math.sin(view.yaw - initial.yaw), Math.cos(view.yaw - initial.yaw))
   Object.assign(target, initial)
+  audioEngine.playUi('click')
 }
 
 let lastTime = performance.now()
@@ -524,6 +568,7 @@ slider.oninput = () => {
 select('#play').onclick = event => {
   ride.paused = !ride.paused
   needFrame = true
+  audioEngine.playUi(ride.paused ? 'pause' : 'resume')
   toggle(event.currentTarget, ride.paused, ride.paused ? '继续骑行' : '暂停骑行')
 }
 
@@ -545,6 +590,21 @@ function enter(mode) {
   lastHundred = 0
   recordShown = false
   lastGuideKey = ''
+  audioLastToLane = 0
+  audioLastSliding = false
+  audioLastSlideStart = -1
+  audioLastGrounded = true
+  audioLastDistrict = 0
+  lastPowerupSeq = 0
+  lastShieldBreakSeq = 0
+  lastSmashSeq = 0
+  lastLandSeq = 0
+  lastDiveSeq = 0
+  lastRampSeq = 0
+  smoothPitch = 0
+  smoothCamY = 0
+  powerupBannerUntil = 0
+  powerupBannerText = ''
   actionBusy = false
   trial = null
   garageOpen = false
@@ -562,9 +622,11 @@ function enter(mode) {
   cue.className = ''
   milestone.hidden = true
   laneGuide.hidden = true
+  powerupHud.hidden = true
   pickup.hidden = true
+  coinHudEl.classList.remove('double')
   metersEl.textContent = '0'
-  velocityEl.textContent = '18 km/h'
+  velocityEl.textContent = '22 km/h'
   districtEl.textContent = '阳光海岸'
   progressEl.style.setProperty('--part', '0')
   runCoinsEl.textContent = '0'
@@ -581,6 +643,12 @@ function enter(mode) {
     : '鹈鹕骑行，拖拽环视，滚轮缩放，点击跳跃'
   canvas.setAttribute('aria-label', label)
   canvas.focus({ preventScroll: true })
+  if (mode === 'race') {
+    audioEngine.resetTrack()
+    audioEngine.playStartChallenge()
+  } else {
+    audioEngine.playUi('close')
+  }
   needFrame = true
   lastTime = performance.now()
 }
@@ -610,6 +678,7 @@ function showPauseSummary() {
   const meters = Math.floor(ride.meters)
   cue.hidden = true
   laneGuide.hidden = true
+  powerupHud.hidden = true
   pickup.hidden = true
   summaryOverlay.hidden = false
   summaryOverlay.classList.remove('record')
@@ -639,6 +708,7 @@ function showPauseSummary() {
 function showResultSummary(run) {
   cue.hidden = true
   laneGuide.hidden = true
+  powerupHud.hidden = true
   pickup.hidden = true
   summaryOverlay.hidden = false
   summaryOverlay.classList.remove('record')
@@ -774,6 +844,7 @@ function pause() {
   input.clear()
   needFrame = true
   lastTime = performance.now()
+  audioEngine.playUi('pause')
   showPauseSummary()
 }
 
@@ -784,6 +855,7 @@ function resume() {
   syncInert()
   lastTime = performance.now()
   needFrame = true
+  audioEngine.playUi('resume')
   canvas.focus({ preventScroll: true })
 }
 
@@ -841,6 +913,17 @@ select('#cancelTrial').onclick = () => {
 }
 lightAuto.onclick = () => changeLighting('auto')
 lightDay.onclick = () => changeLighting('day')
+bgmToggle.onclick = () => {
+  audioEngine.setBgmEnabled(!audioEngine.bgmEnabled)
+  updateGarageUI()
+  audioEngine.playUi('click')
+}
+sfxToggle.onclick = () => {
+  const next = !audioEngine.sfxEnabled
+  audioEngine.setSfxEnabled(next)
+  updateGarageUI()
+  if (next) audioEngine.playUi('click')
+}
 
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return
@@ -899,19 +982,47 @@ function updateLaneGuide() {
     lastGuideKey = ''
     return
   }
-  const key = `${next.id}:${ride.targetLane}:${next.coins.filter(c => !c.collected).map(c => c.lane).join('')}`
+  const pTag = next.powerup && !next.powerup.collected ? `${next.powerup.kind}@${next.powerup.lane}` : ''
+  const deckTag = [-1, 0, 1].map(l => ride.deckAt(next.at, l) ? '1' : '0').join('')
+  const key = `${next.id}:${ride.targetLane}:${next.coins.filter(c => !c.collected).map(c => c.lane).join('')}:${pTag}:${deckTag}`
   if (key === lastGuideKey) {
     laneGuide.hidden = false
     return
   }
   lastGuideKey = key
   const lanesHtml = [-1, 0, 1].map(lane => {
-    const block = next.blocks.find(item => item.lane === lane)
+    const block = next.blocks.find(item => item.lane === lane && !item.smashed)
     const coin = next.coins.some(item => !item.collected && item.lane === lane)
-    return `<div class="guideLane">${block ? `<b class="gBlock${block.overhead ? ' overhead' : ''}"></b>` : ''}${coin ? '<span class="gCoin"></span>' : ''}</div>`
+    const p = next.powerup && !next.powerup.collected && next.powerup.lane === lane ? next.powerup : null
+    const deck = ride.deckAt(next.at, lane)
+    const blockClass = block ? `gBlock${block.solid ? ' solid' : block.overhead ? ' overhead' : ''}` : ''
+    return `<div class="guideLane">${deck ? '<span class="gDeck"></span>' : ''}${block ? `<b class="${blockClass}"></b>` : ''}${p ? `<span class="gPowerup" style="--pcolor:${POWERUPS[p.kind].color}"></span>` : ''}${coin ? '<span class="gCoin"></span>' : ''}</div>`
   }).join('')
   laneGuide.innerHTML = `${lanesHtml}<i class="guidePlayer" data-lane="${ride.targetLane}">▲</i>`
   laneGuide.hidden = false
+}
+
+function updatePowerupHud() {
+  if (ride.mode !== 'race' || ride.remaining || ride.paused) {
+    powerupHud.hidden = true
+    coinHudEl.classList.remove('double')
+    return
+  }
+  coinHudEl.classList.toggle('double', ride.powerups.double > 0)
+  const chips = []
+  if (ride.powerups.shield) {
+    chips.push(`<span class="pChip" style="--pcolor:${POWERUPS.shield.color}"><span class="pDot"></span>${POWERUPS.shield.short}</span>`)
+  }
+  for (const key of ['boost', 'magnet', 'double', 'jump']) {
+    const rem = ride.powerups[key]
+    if (rem <= 0) continue
+    const spec = POWERUPS[key]
+    const pct = Math.max(0, Math.min(1, rem / spec.duration))
+    const warn = rem < (key === 'boost' ? 1.2 : 2.0)
+    chips.push(`<span class="pChip${warn ? ' warn' : ''}" style="--pcolor:${spec.color}"><span class="pDot"></span>${spec.short}<span class="pBar"><i style="--pct:${pct.toFixed(3)}"></i></span></span>`)
+  }
+  powerupHud.hidden = chips.length === 0
+  if (chips.length) powerupHud.innerHTML = chips.join('')
 }
 
 function updateHud() {
@@ -927,23 +1038,38 @@ function updateHud() {
     milestone.classList.toggle('record', record)
     milestone.textContent = record ? '刷新最远纪录！' : `${hundred * 100} m  达成！`
     select('.distance').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.19)' }, { transform: 'scale(1)' }], 370)
-    chime(784, 1175, .22)
+    audioEngine.playMilestone(record)
   }
   milestone.hidden = ride.elapsed >= milestoneUntil
   updateLaneGuide()
+  updatePowerupHud()
   const blocker = ride.blocker
+  const solid = !!blocker?.block.solid
   const overhead = !!blocker?.block.overhead
-  const lead = blocker ? blocker.group.arrival - ride.elapsed : Infinity
-  const ready = !!blocker && !ride.remaining && (overhead ? !ride.sliding : ride.airTime >= duration) && lead <= (ride.cleared ? .59 : .64) && lead > .32
+  const lead = blocker ? ride.leadSeconds(blocker.group, blocker.block) : Infinity
+  const boosting = ride.powerups.boost > 0
+  const ready = !!blocker && !solid && !boosting && !ride.remaining && (overhead ? !ride.sliding : ride.airTime >= duration) && lead <= (ride.cleared ? .59 : .64) && lead > .32
   cue.className = ''
   cue.hidden = false
-  if (ready) {
+  if (solid && !boosting && !ride.remaining && lead <= 1.65 && lead > .08) {
+    cue.className = 'avoid'
+    cue.textContent = '← →  前方全封路，换道绕行！'
+  } else if (ready) {
     cue.className = 'now'
     cue.textContent = overhead ? '↓  现在下铲！' : '↑  现在跳！'
+  } else if (ride.elapsed < powerupBannerUntil && powerupBannerText) {
+    cue.className = 'perfect'
+    cue.textContent = powerupBannerText
   } else if (ride.flash > 0) {
     const chain = ride.cleared % 5 === 0
     cue.className = chain ? 'chain' : ride.lastPerfect ? 'perfect' : 'clear'
-    if (ride.lastClear === 'slide') {
+    if (ride.lastClear === 'super') {
+      cue.textContent = `Super! 飞跃横杆  × ${ride.cleared}`
+    } else if (ride.lastClear === 'sky') {
+      cue.textContent = `高空飞跃！  × ${ride.cleared}`
+    } else if (ride.lastClear === 'smash') {
+      cue.textContent = `冲破障碍！  × ${ride.cleared}`
+    } else if (ride.lastClear === 'slide') {
       cue.textContent = `${chain ? 'Nice!' : '下铲成功'}  ${chain ? '连过 ' : '× '}${ride.cleared}`
     } else {
       const praise = ride.lastPerfect ? 'Perfect!' : chain ? 'Nice!' : '越障成功'
@@ -954,7 +1080,7 @@ function updateHud() {
     cue.textContent = '绕行成功'
   } else if (ride.elapsed < 2.8) {
     cue.textContent = coarsePointer ? '上滑跳跃 · 下滑下铲 · 左右换道' : '点击跳跃 · S 下铲 · A/D 换道'
-  } else if (blocker && lead > .64 && lead <= 1.6) {
+  } else if (blocker && !solid && !boosting && lead > .64 && lead <= 1.6) {
     cue.textContent = overhead ? '前方低杆，准备下铲' : '前方障碍，准备起跳'
   } else {
     cue.hidden = true
@@ -987,75 +1113,49 @@ fullscreen.onclick = async () => {
   }
 }
 document.addEventListener('fullscreenchange', () => toggle(fullscreen, !!document.fullscreenElement, document.fullscreenElement ? '退出全屏' : '全屏'))
-let audio, gain, filter, output, audible = false
-function chime(start, end, length, delay = 0) {
-  if (!audible) return
-  const note = audio.createOscillator()
-  const volume = audio.createGain()
-  const now = audio.currentTime + delay
-  note.frequency.setValueAtTime(start, now)
-  note.frequency.exponentialRampToValueAtTime(end, now + length)
-  volume.gain.setValueAtTime(.001, now)
-  volume.gain.linearRampToValueAtTime(.065, now + .01)
-  volume.gain.exponentialRampToValueAtTime(.001, now + length)
-  note.connect(volume).connect(output)
-  note.start(now)
-  note.stop(now + length)
-}
 select('#sound').onclick = event => {
-  if (!audio) {
-    audio = new AudioContext()
-    const wind = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate)
-    const data = wind.getChannelData(0)
-    for (let index = 0; index < data.length; index++) data[index] = Math.random() * 2 - 1
-    const source = audio.createBufferSource()
-    source.buffer = wind
-    source.loop = true
-    filter = audio.createBiquadFilter()
-    gain = audio.createGain()
-    output = audio.createGain()
-    gain.gain.value = 0
-    source.connect(filter).connect(gain).connect(output).connect(audio.destination)
-    source.start()
-  }
-  audio.resume()
-  audible = !audible
-  output.gain.setTargetAtTime(audible ? 1 : 0, audio.currentTime, .009)
+  const active = audioEngine.setEnabled(!audioEngine.enabled)
   needFrame = true
-  toggle(event.currentTarget, audible, audible ? '关闭音效' : '开启音效')
+  toggle(event.currentTarget, active, active ? '关闭声音' : '开启声音')
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause()
   lastTime = performance.now()
-  if (audio) document.hidden ? audio.suspend() : audio.resume()
+  audioEngine.setHidden(document.hidden)
 })
 window.addEventListener('storage', event => {
   if (event.key === PROFILE_KEY) profile.reload()
 })
 
-function updateCamera(jump, speed) {
+function updateCamera(jump, speed, delta) {
   const blend = ride.mode === 'free' ? 0 : ride.blend
   const portrait = clamp((1.3 - camera.aspect) / .9, 0, 1)
-  const bounce = jump.height * .18 - jump.land * .062
-  const terrainLift = ride.roadY + ride.terrainAir * .45
-  followPosition.setFromCartesianCoords(-10.4 - portrait * .7, 4.6 + portrait * .74 + bounce - orbitHeight, 6.17 - portrait * 3.38)
+  const bounce = jump.height * .2 - jump.land * .075 - ride.landSquash * .11
+  const targetCamY = ride.mode === 'free'
+    ? ride.roadY + ride.terrainAir * .4
+    : ride.roadY + (ride.terrainY - ride.roadY) * .72
+  smoothCamY = THREE.MathUtils.damp(smoothCamY, targetCamY, ride.mode === 'free' ? 12 : 6.8, delta)
+  const elevatedView = ride.mode === 'race' ? clamp((ride.terrainY - ride.roadY) / 3.6, 0, 1) : 0
+  followPosition.setFromCartesianCoords(-10.6 - portrait * .7 - elevatedView * 1.1, 4.65 + portrait * .74 + bounce + elevatedView * .55 - orbitHeight, 6.17 - portrait * 3.38)
   const closeUp = THREE.MathUtils.smoothstep(ride.crash, 0, .69)
   const yaw = view.yaw + shortestTurn(followPosition.theta - view.yaw) * blend + closeUp * 1.18
   const polar = mix(Math.PI / 2 - view.pitch, followPosition.phi, blend)
   const front = Math.sin(view.yaw) ** 2
   const framing = span * (1 + front * (.068 + .24 * view.pitch)) / view.zoom
   const freeFov = THREE.MathUtils.radToDeg(2 * Math.atan(framing / 28))
-  const raceFov = 45 + portrait * 9 + 9 * Math.tanh((speed - 18) / 50)
+  const boostFov = ride.mode === 'race' && ride.powerups.boost > 0 ? 6.5 : 0
+  const raceFov = 45 + portrait * 9 + 11 * Math.tanh(Math.max(0, speed - 22) / 60) + boostFov + elevatedView * 3
   const pullBack = 1 - (1 - blend) ** 2
   camera.fov = mix(mix(freeFov, raceFov, freeFov < raceFov ? pullBack : blend), 35 + portrait * 17, closeUp)
   camera.position.setFromSphericalCoords(mix(14, followPosition.radius, blend), polar, yaw)
-  const center = orbitHeight + jump.height * .87 * (1 - blend) + terrainLift
+  const center = orbitHeight + jump.height * .87 * (1 - blend) + smoothCamY
   camera.position.y += center
   const lateral = ride.mode === 'free' ? 0 : ride.lateralZ * blend
   camera.position.z += lateral * .68
   camera.near = ride.crash ? Math.max(.1, camera.position.z - 5.23) : .1
   camera.setViewOffset(innerWidth, innerHeight, 0, offset * innerHeight * (1 - blend), innerWidth, innerHeight)
-  camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), mix(center, 2.85 - portrait * .38 + bounce + terrainLift, blend), lateral * .46 * (1 - closeUp))
+  const lookY = mix(center, 2.85 - portrait * .38 + bounce + mix(smoothCamY, ride.terrainY, .45), blend)
+  camera.lookAt(5.8 * blend ** 4 * (1 - closeUp), lookY, lateral * .46 * (1 - closeUp))
   return yaw
 }
 
@@ -1066,27 +1166,77 @@ function render(time) {
   needFrame = false
   const previous = ride.mode
   const cleared = ride.cleared
+  const bypassBefore = ride.bypass
   const dust = ride.dust
   const airTime = ride.airTime
   const previousSpeed = ride.speed
   const coinsBefore = ride.coins
-  const wasSliding = ride.sliding
   ride.advance(delta)
+  const currentDistrict = Math.floor(((ride.meters % 1200) + 1200) % 1200 / 200)
   if (ride.cleared !== cleared) {
-    chime(660, ride.lastPerfect ? 1320 : 990, .17)
-    if (ride.lastPerfect) chime(988, 1318, .16, .09)
-    if (ride.cleared % 5 === 0) chime(1318, 1760, .2, .18)
+    audioEngine.playClear({
+      kind: ride.lastClear,
+      perfect: ride.lastPerfect,
+      streak: ride.streak,
+      rainbow: ride.streak > 0 && ride.streak % 10 === 0
+    })
   }
-  if ((airTime === 0 && ride.airTime > 0) || ride.airTime < airTime) chime(225, 620, .15)
-  if (!wasSliding && ride.sliding) chime(180, 95, .2)
-  if (Math.floor(ride.speed / 5) > Math.floor(previousSpeed / 5)) chime(370, 555, .22)
-  if (ride.dust < dust) chime(132, 54, .109)
-  if (ride.coins > coinsBefore) chime(1046, 1568, .12)
+  if (ride.bypass > bypassBefore) audioEngine.playBypass()
+  if ((airTime === 0 && ride.airTime > 0) || ride.airTime < airTime) audioEngine.playJump()
+  if (ride.rampSeq !== lastRampSeq) {
+    lastRampSeq = ride.rampSeq
+    audioEngine.playRampLaunch(ride.flyVelocity)
+  } else if (audioLastGrounded && !ride.grounded && ride.flyVelocity > 1.8) {
+    audioEngine.playRampLaunch(ride.flyVelocity)
+  }
+  if (ride.landSeq !== lastLandSeq) {
+    lastLandSeq = ride.landSeq
+    audioEngine.playLand(ride.lastLandImpact)
+  }
+  if (ride.diveSeq !== lastDiveSeq) {
+    lastDiveSeq = ride.diveSeq
+    audioEngine.playDive()
+  }
+  audioLastGrounded = ride.grounded
+  if (ride.mode === 'race' && ride.toLane !== audioLastToLane) {
+    audioEngine.playLaneChange(Math.sign(ride.toLane - audioLastToLane))
+  }
+  audioLastToLane = ride.toLane
+  if (ride.sliding && (!audioLastSliding || ride.slideStart !== audioLastSlideStart)) {
+    audioEngine.playSlide()
+    audioLastSlideStart = ride.slideStart
+  }
+  audioLastSliding = ride.sliding
+  if (Math.floor(ride.speed / 5) > Math.floor(previousSpeed / 5)) audioEngine.playSpeedUp()
+  if (ride.coins > coinsBefore) audioEngine.playCoin()
+  if (ride.powerupSeq !== lastPowerupSeq && ride.lastPowerup) {
+    lastPowerupSeq = ride.powerupSeq
+    const spec = POWERUPS[ride.lastPowerup.id]
+    audioEngine.playPowerup(ride.lastPowerup.id)
+    if (spec) {
+      powerupBannerText = `获得 ${spec.name} · ${spec.note}`
+      powerupBannerUntil = ride.elapsed + 1.45
+    }
+  }
+  if (ride.shieldBreakSeq !== lastShieldBreakSeq) {
+    lastShieldBreakSeq = ride.shieldBreakSeq
+    audioEngine.playShieldBreak()
+    powerupBannerText = '海星护盾抵挡了一次碰撞！'
+    powerupBannerUntil = ride.elapsed + 1.35
+  }
+  if (ride.smashSeq !== lastSmashSeq) {
+    lastSmashSeq = ride.smashSeq
+    audioEngine.playSmash()
+  }
+  if (ride.mode === 'race' && currentDistrict !== audioLastDistrict && ride.meters > 10) audioEngine.playDistrictChange()
+  audioLastDistrict = currentDistrict
   if (previous !== ride.mode) {
-    if (ride.mode === 'crash') chime(215, 63, .34)
+    if (ride.mode === 'crash') audioEngine.playCrash()
     main.dataset.mode = ride.mode
     cue.hidden = true
     pickup.hidden = true
+    powerupHud.hidden = true
+    coinHudEl.classList.remove('double')
     if (ride.mode === 'over') finishRun()
   }
   const { jump, speed, phase, mode } = ride
@@ -1105,29 +1255,38 @@ function render(time) {
   const impact = Math.sin(Math.min(1, ride.crash / .85) * Math.PI) ** 2
   const settle = 1 - THREE.MathUtils.smoothstep(ride.crash, .1, .78)
   const slideView = { ...slide, tuck: slide.tuck * settle }
-  rider.rotation.z = jump.angle * settle - impact * .32 + ride.terrainPitch * settle
+  const squash = ride.landSquash * settle
+  const diveTilt = ride.diving ? -.22 : 0
+  const targetPitch = (jump.angle + diveTilt + ride.terrainPitch) * settle - impact * .32 - squash * .05
+  smoothPitch = THREE.MathUtils.damp(smoothPitch, targetPitch, 20, delta)
+  rider.rotation.z = smoothPitch
   const laneT = ride.mode === 'free' ? 1 : Math.min(1, ride.laneElapsed / laneChangeTime)
   const laneDir = Math.sign(ride.toLane - ride.fromLane)
   rider.rotation.x = (ride.mode === 'free' ? 0 : laneDir * .17 * Math.sin(Math.PI * laneT) * settle) + slide.roll * settle
   rider.rotation.y = slide.yaw * settle
-  rider.position.set(0, ride.terrainY + jump.height * settle + impact * .475 + slide.lift * settle, ride.lateralZ + slide.lateral * settle)
+  rider.position.set(0, ride.terrainY + jump.height * settle + impact * .475 + slide.lift * settle - squash * .15, ride.lateralZ + slide.lateral * settle)
+  rider.scale.set(1 + squash * .045, 1 - squash * .085, 1 + squash * .045)
   bike.root.rotation.set(slide.bikeRoll * settle, slide.bikeYaw * settle, 0)
   bike.root.position.x = slide.lead * settle
   bike.root.updateMatrix()
-  bodyShadow.position.y = roadHeight(ride.meters - .21 / units) + .002
-  rearShadow.position.y = roadHeight(ride.meters - 1.37 / units) + .002
-  frontShadow.position.y = roadHeight(ride.meters + 1.37 / units) + .002
+  const shadowSurf = ride.findSupport(ride.meters, ride.lateralZ, ride.terrainY + jump.height)
+  const shadowLift = shadowSurf.y - ride.roadY
+  const airAboveShadow = Math.max(0, ride.terrainY + jump.height - shadowSurf.y)
+  bodyShadow.position.y = roadHeight(ride.meters - .21 / units) + shadowLift + .018
+  rearShadow.position.y = roadHeight(ride.meters - 1.37 / units) + shadowLift + .018
+  frontShadow.position.y = roadHeight(ride.meters + 1.37 / units) + shadowLift + .018
   bodyShadow.position.z = ride.lateralZ - .14
   rearShadow.position.z = ride.lateralZ
   frontShadow.position.z = ride.lateralZ
-  bodyShadow.material.opacity = .24 / (1 + jump.height + ride.terrainAir)
-  bodyShadow.scale.setScalar(1 + (jump.height + ride.terrainAir) * .24)
-  frontShadow.material.opacity = .45 * Math.max(0, 1 - jump.front * 1.7) * (1 - slide.amount * settle) / (1 + ride.terrainAir)
-  rearShadow.material.opacity = .45 * Math.max(0, 1 - jump.rear * 1.7) * (1 - slide.amount * settle) / (1 + ride.terrainAir)
+  bodyShadow.material.opacity = .24 / (1 + airAboveShadow)
+  bodyShadow.scale.setScalar(1 + airAboveShadow * .24)
+  frontShadow.material.opacity = .45 * Math.max(0, 1 - jump.front * 1.7) * (1 - slide.amount * settle) / (1 + Math.max(0, ride.terrainY - shadowSurf.y))
+  rearShadow.material.opacity = .45 * Math.max(0, 1 - jump.rear * 1.7) * (1 - slide.amount * settle) / (1 + Math.max(0, ride.terrainY - shadowSurf.y))
   bike.update(phase, distance)
-  pedal(phase, jump, impact, ride.crash, slideView, bike.root.matrix)
+  pedal(phase, jump, impact, ride.crash, slideView, bike.root.matrix, squash, ride.diving)
   course(ride, lighting)
   coins(ride, lighting)
+  powerups(ride, lighting)
   for (const key in view) {
     view[key] = THREE.MathUtils.damp(view[key], target[key], 16, delta)
     if (Math.abs(view[key] - target[key]) < 1e-6) view[key] = target[key]
@@ -1135,13 +1294,25 @@ function render(time) {
   const turns = Math.trunc(view.yaw / tau)
   view.yaw -= turns * tau
   target.yaw -= turns * tau
-  const yaw = updateCamera(jump, speed)
+  const yaw = updateCamera(jump, speed, delta)
   effects(ride, camera)
-  if (audio) {
-    const wind = Math.tanh(speed / 70)
-    filter.frequency.setTargetAtTime(340 + wind * 1260 + 75 * Math.sin(distance * .9), audio.currentTime, .08)
-    gain.gain.setTargetAtTime(audible && playing ? .035 + wind * .168 : 0, audio.currentTime, .1)
-  }
+  audioEngine.update({
+    mode: ride.mode,
+    speed,
+    playing,
+    paused: ride.paused,
+    ducked: garageOpen || boardOpen || !summaryOverlay.hidden,
+    grounded: ride.grounded,
+    onDeck: ride.onDeck,
+    airborne: !ride.grounded || ride.jump.height > .08,
+    sliding: ride.sliding,
+    rainbow: ride.rainbow > 0 && ride.mode === 'race',
+    boosting: ride.powerups.boost > 0 && ride.mode === 'race',
+    night: lighting.night,
+    warmth: lighting.warmth,
+    district: currentDistrict,
+    distance
+  })
   route(ride)
   sun.color.copy(daySun).lerp(sunsetSun, lighting.warmth * .9).lerp(moonSun, lighting.night * .65)
   sun.intensity = 1.68 * (1 - .72 * lighting.night) + .12 * lighting.warmth

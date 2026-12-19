@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { laneWidth } from './ride.js'
+import { laneWidth, units } from './ride.js'
 import { roadHeight } from './terrain.js'
 
 const CAPACITY = 256
@@ -23,19 +23,31 @@ export function createCoins(world) {
   let visible = 0
 
   return (ride, lighting = { night: 0 }) => {
-    material.emissiveIntensity = .35 + (lighting.night || 0) * 1.35
+    const doubleActive = ride.mode === 'race' && ride.powerups.double > 0
+    material.emissiveIntensity = .35 + (lighting.night || 0) * 1.35 + (doubleActive ? .55 : 0)
     visible = 0
     if (ride.mode === 'race') {
-      const ahead = Math.max(45, ride.speed / 3.6 * 2.1)
+      const ahead = Math.max(54, Math.min(135, ride.speed / 3.6 * 2.35))
+      const targetY = ride.terrainY + ride.jump.height + 1.25
+      const targetZ = ride.lateralZ
       for (const group of ride.queue) {
         for (const coin of group.coins) {
           if (coin.collected) continue
-          const gap = group.at + coin.offsetMeters - ride.meters
+          const at = group.at + coin.offsetMeters
+          const gap = at - ride.meters
           if (gap < -3 || gap > ahead) continue
           if (visible >= CAPACITY) break
-          dummy.position.set(gap * 2.35, roadHeight(group.at + coin.offsetMeters) + coin.height, coin.lane * laneWidth)
-          dummy.rotation.set(0, ride.travel * 2.2 + (visible % 7) * .37, 0)
-          dummy.scale.setScalar(1)
+          const baseX = gap * units
+          const baseY = roadHeight(at) + coin.height
+          const baseZ = coin.lane * laneWidth
+          const pull = coin.pull || 0
+          const ease = pull * pull
+          const x = baseX * (1 - ease)
+          const y = baseY + (targetY - baseY) * ease + Math.sin(Math.PI * pull) * .65
+          const z = baseZ + (targetZ - baseZ) * ease
+          dummy.position.set(x, y, z)
+          dummy.rotation.set(0, ride.travel * 2.2 + (visible % 7) * .37 + pull * 6, 0)
+          dummy.scale.setScalar(doubleActive ? 1.14 : 1)
           dummy.updateMatrix()
           mesh.setMatrixAt(visible++, dummy.matrix)
         }

@@ -167,11 +167,12 @@ export function createPelican(parent, pedals, appearance = 'kit.classic') {
   const axis = new THREE.Vector3(0, 0, 1)
   const shoulder = new THREE.Vector3(-1.39, .392, 0)
   const spread = new THREE.Vector3()
-  const update = (phase, jump, impact, crash, slide = null, bikeMatrix = identity) => {
+  const update = (phase, jump, impact, crash, slide = null, bikeMatrix = identity, squash = 0, diving = false) => {
     const tuck = slide?.tuck ?? 0
-    const bob = .027 * Math.sin(2 * phase - .42) * (1 - jump.lock) * (1 - tuck) + jump.crouch
-    const lean = jump.lean - .19 * impact
-    const shift = jump.shift + .22 * impact
+    const diveAmt = diving ? 1 : 0
+    const bob = .027 * Math.sin(2 * phase - .42) * (1 - jump.lock) * (1 - tuck) + jump.crouch - .22 * squash - .08 * diveAmt
+    const lean = jump.lean - .19 * impact - .14 * squash - .15 * diveAmt
+    const shift = jump.shift + .22 * impact + .09 * squash + .06 * diveAmt
     neck.position.set(.25 + .06 * tuck, 2.45 + .16 * tuck, 0)
     neck.rotation.z = -Math.PI / 2 * tuck
     neck.scale.set(1 - .45 * tuck, 1 + .1 * tuck, 1 - .42 * tuck)
@@ -182,10 +183,10 @@ export function createPelican(parent, pedals, appearance = 'kit.classic') {
     const toss = Math.max(0, 1 - ((crash - .52) / .41) ** 2)
     const slip = THREE.MathUtils.smoothstep(crash, .14, .53)
     head.position.set(.256 + 2.144 * tuck, 3.66 - 1.5 * tuck, 0)
-    head.rotation.z = .022 * Math.sin(2 * phase - 1.15) - lean * .6 - jump.angle * .6 + .12 * flap - .52 * tuck
+    head.rotation.z = .022 * Math.sin(2 * phase - 1.15) - lean * .6 - jump.angle * .55 + .12 * flap - .52 * tuck - .18 * squash - .14 * diveAmt
     head.rotation.y = -.135 - .76 * THREE.MathUtils.smoothstep(crash, .17, .81)
-    hat.position.set(-.091 + .31 * toss, .364 + .764 * toss, 0)
-    hat.rotation.z = .128 + .65 * toss - .09 * slip
+    hat.position.set(-.091 + .31 * toss, .364 + .764 * toss + .075 * squash, 0)
+    hat.rotation.z = .128 + .65 * toss - .09 * slip - .13 * squash
     shades.position.set(.58 + .166 * slip, .139 - .091 * slip, 0)
     shades.rotation.x = .16 * slip
     for (const wing of wings) {
